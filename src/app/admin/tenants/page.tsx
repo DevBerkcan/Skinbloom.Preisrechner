@@ -443,7 +443,7 @@ export default function ControlPlatformPage() {
               <thead>
                 <tr className="bg-gray-50 dark:bg-gray-700 text-left text-sm text-gray-600 dark:text-gray-300">
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Farben</th>
+                  <th className="px-4 py-3 hidden lg:table-cell">Farben</th>
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Slug</th>
                   <th className="px-4 py-3 text-center">
@@ -454,7 +454,7 @@ export default function ControlPlatformPage() {
                     <Users size={14} className="inline mr-1" />
                     Kunden
                   </th>
-                  <th className="px-4 py-3 text-center">Zugänge</th>
+                  <th className="px-4 py-3 text-center hidden lg:table-cell">Zugänge</th>
                   <th className="px-4 py-3 text-right">Aktionen</th>
                 </tr>
               </thead>
@@ -478,7 +478,7 @@ export default function ControlPlatformPage() {
                         )}
                       </button>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 hidden lg:table-cell">
                       <div className="flex gap-1">
                         <div
                           className="w-6 h-6 rounded-full border border-gray-200 dark:border-gray-600"
@@ -506,7 +506,7 @@ export default function ControlPlatformPage() {
                     <td className="px-4 py-3 text-center text-sm text-gray-600 dark:text-gray-300">
                       {tenant._count.customers}
                     </td>
-                    <td className="px-4 py-3 text-center text-sm text-gray-600 dark:text-gray-300">
+                    <td className="px-4 py-3 text-center hidden lg:table-cell text-sm text-gray-600 dark:text-gray-300">
                       {tenant._count.admins}
                     </td>
                     <td className="px-4 py-3">

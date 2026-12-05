@@ -188,7 +188,7 @@ const Home = ({ tenant, pricingData: propPricingData }: HomeProps = {}) => {
       <div className="min-h-[calc(100vh-0px)] overflow-auto pb-48 mb-0">
 
         <Navbar tenant={tenant} />
-        <div className="max-w-7xl mx-auto px-4 md:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto px-4 md:px-6 lg:px-8 pt-4">
           <div className="flex justify-between flex-wrap gap-4 mb-6">
             <div className="flex gap-3">
               {["Frau", "Mann"].map((g) => (

@@ -36,7 +36,7 @@ const PricingTable = ({
               <th className="py-4 px-3 md:px-4 text-left text-sm md:text-base font-semibold">
                 Behandlung
               </th>
-              <th className="py-4 px-3 md:px-4 text-center text-sm md:text-base font-semibold hidden md:table-cell">
+              <th className="py-4 px-3 md:px-4 text-center text-sm md:text-base font-semibold hidden sm:table-cell">
                 ab 5 Areale
               </th>
               <th className="py-4 px-3 md:px-4 text-center text-sm md:text-base font-semibold hidden sm:table-cell">
@@ -75,7 +75,7 @@ const PricingTable = ({
                   <td className="px-3 md:px-4 py-4 font-medium text-sm md:text-base">
                     {treatment.name}
                   </td>
-                  <td className="px-3 md:px-4 py-4 text-center hidden md:table-cell">
+                  <td className="px-3 md:px-4 py-4 text-center hidden sm:table-cell">
                     <span className="text-sm md:text-base font-semibold text-gray-600 dark:text-gray-400">
                       {treatment.pricing["ab 5 Areale"] ?? 0}€
                     </span>

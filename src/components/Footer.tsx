@@ -78,19 +78,19 @@ const Footer = ({
   return (
     <div className="fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-t-2 border-main-color shadow-2xl">
       <div className="max-w-7xl mx-auto px-4 md:px-6 py-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
 
           {/* Left: Price Breakdown */}
-          <div className="md:col-span-1">
+          <div className="sm:col-span-1">
             <button
               onClick={() => setShowDetails(!showDetails)}
-              className="flex items-center gap-2 text-sm font-medium text-main-color md:hidden w-full justify-between mb-2"
+              className="flex items-center gap-2 text-sm font-medium text-main-color sm:hidden w-full justify-between mb-2"
             >
               <span>Preisdetails</span>
               {showDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
 
-            <div className={`space-y-1.5 text-sm ${showDetails ? "block" : "hidden"} md:block`}>
+            <div className={`space-y-1.5 text-sm ${showDetails ? "block" : "hidden"} sm:block`}>
               <div className="flex justify-between text-gray-500 dark:text-gray-400">
                 <span>Einzelpreise:</span>
                 <span className="font-medium">{singleItemsPricingValue.toFixed(2)}€</span>
@@ -131,7 +131,7 @@ const Footer = ({
           </div>
 
           {/* Center: Total */}
-          <div className="md:col-span-1">
+          <div className="sm:col-span-1">
             <div className="bg-main-color/5 dark:bg-main-color/10 p-3 rounded-xl border-l-4 border-main-color">
               <p className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider font-medium">Gesamtbetrag</p>
               <p className="text-3xl md:text-4xl font-bold text-main-color leading-tight">
@@ -148,7 +148,7 @@ const Footer = ({
           </div>
 
           {/* Right: Actions */}
-          <div className="md:col-span-1 space-y-2">
+          <div className="sm:col-span-1 space-y-2">
             {selectedItems.length > 0 && selectedItems.length < 3 && (
               <p className="text-xs text-center text-secondary-color font-medium">
                 Ab 3 Arealen: Zusätzlicher Mengenrabatt!
