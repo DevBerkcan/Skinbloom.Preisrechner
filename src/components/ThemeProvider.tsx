@@ -68,11 +68,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => mediaQuery.removeEventListener("change", handleChange);
   }, [theme, mounted]);
 
-  // Prevent flash of unstyled content
-  if (!mounted) {
-    return null;
-  }
-
+  // Kein Ausblenden bis zum Mount nötig: das Script in layout.tsx setzt die
+  // Theme-Klasse schon vor dem ersten Zeichnen.
   return (
     <ThemeContext.Provider value={{ theme, setTheme, resolvedTheme }}>
       {children}

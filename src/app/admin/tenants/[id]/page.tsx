@@ -17,6 +17,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
+import { LogoUpload } from "@/components/LogoUpload";
 
 interface TenantData {
   id: string;
@@ -62,7 +63,7 @@ export default function TenantDetailPage() {
 
   useEffect(() => {
     if (status === "unauthenticated") {
-      router.push("/api/auth/signin");
+      router.push("/login");
     }
   }, [status, router]);
 
@@ -161,6 +162,7 @@ export default function TenantDetailPage() {
   const addAdmin = async () => {
     if (!newAdmin.username || !newAdmin.password) return;
     setCreatingAdmin(true);
+    setError(null);
 
     try {
       const res = await fetch("/api/admins", {
@@ -177,34 +179,53 @@ export default function TenantDetailPage() {
         setNewAdmin({ username: "", password: "" });
         const adminsRes = await fetch(`/api/admins?tenantId=${tenantId}`);
         if (adminsRes.ok) setAdmins(await adminsRes.json());
+      } else {
+        await showApiError(res, "Zugang konnte nicht angelegt werden");
       }
     } catch (err) {
       console.error("Fehler:", err);
+      setError("Zugang konnte nicht angelegt werden");
     }
     setCreatingAdmin(false);
   };
 
+  const showApiError = async (res: Response, fallback: string) => {
+    const data = await res.json().catch(() => null);
+    setError(data?.error || fallback);
+  };
+
   const updateAdminPassword = async (adminId: string) => {
     if (!newPassword) return;
+    setError(null);
 
     try {
-      await fetch("/api/admins", {
+      const res = await fetch("/api/admins", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: adminId, password: newPassword }),
       });
+      if (!res.ok) {
+        await showApiError(res, "Passwort konnte nicht geändert werden");
+        return;
+      }
       setEditingPasswordId(null);
       setNewPassword("");
     } catch (err) {
       console.error("Fehler:", err);
+      setError("Passwort konnte nicht geändert werden");
     }
   };
 
   const deleteAdmin = async (adminId: string, username: string) => {
     if (!confirm(`Zugang "${username}" wirklich loeschen?`)) return;
+    setError(null);
 
     try {
-      await fetch(`/api/admins?id=${adminId}`, { method: "DELETE" });
+      const res = await fetch(`/api/admins?id=${adminId}`, { method: "DELETE" });
+      if (!res.ok) {
+        await showApiError(res, "Zugang konnte nicht gelöscht werden");
+        return;
+      }
       setAdmins(admins.filter((a) => a.id !== adminId));
     } catch (err) {
       console.error("Fehler:", err);
@@ -424,28 +445,15 @@ export default function TenantDetailPage() {
           {/* Logo */}
           <div>
             <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
-              Logo URL
+              Logo
             </label>
-            <input
-              value={tenant.logoUrl || ""}
-              onChange={(e) =>
-                setTenant({ ...tenant, logoUrl: e.target.value || null })
-              }
-              placeholder="/assets/logo.png"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg mb-2"
+            <LogoUpload
+              value={tenant.logoUrl}
+              onChange={(logoUrl) => setTenant({ ...tenant, logoUrl })}
             />
-            {tenant.logoUrl ? (
-              <div className="bg-gray-100 dark:bg-gray-700 rounded-lg p-4 inline-block">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={tenant.logoUrl}
-                  alt="Logo Vorschau"
-                  className="max-h-20 object-contain"
-                />
-              </div>
-            ) : (
-              <p className="text-sm text-gray-400">Kein Logo hinterlegt</p>
-            )}
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Änderungen werden mit „Speichern“ übernommen.
+            </p>
           </div>
         </div>
 

@@ -1,50 +1,49 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
 import prisma from "@/lib/prisma";
+import { requireTenantAccess } from "@/lib/authz";
 
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  const { slug } = await params;
+type Params = { params: Promise<{ slug: string }> };
 
-  const tenant = await prisma.tenant.findUnique({
-    where: { slug },
-    include: {
-      services: {
-        include: { serviceType: true },
-        orderBy: [{ gender: "asc" }, { sortOrder: "asc" }],
-      },
-    },
+const notFound = (what: string) =>
+  NextResponse.json({ error: `${what} nicht gefunden` }, { status: 404 });
+
+/** Stellt sicher, dass die Leistungsart zum selben Mandanten gehört. */
+async function serviceTypeBelongsTo(serviceTypeId: string, tenantId: string) {
+  const type = await prisma.tenantServiceType.findFirst({
+    where: { id: serviceTypeId, tenantId },
+    select: { id: true },
   });
-
-  if (!tenant) {
-    return NextResponse.json({ error: "Tenant nicht gefunden" }, { status: 404 });
-  }
-
-  return NextResponse.json(tenant.services);
+  return type !== null;
 }
 
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
-
+export async function GET(request: Request, { params }: Params) {
   const { slug } = await params;
-  const tenant = await prisma.tenant.findUnique({ where: { slug } });
-  if (!tenant) {
-    return NextResponse.json({ error: "Tenant nicht gefunden" }, { status: 404 });
-  }
+  const guard = await requireTenantAccess(slug);
+  if (!guard.ok) return guard.response;
+
+  const services = await prisma.tenantService.findMany({
+    where: { tenantId: guard.value.tenant.id },
+    include: { serviceType: true },
+    orderBy: [{ gender: "asc" }, { sortOrder: "asc" }],
+  });
+
+  return NextResponse.json(services);
+}
+
+export async function POST(request: Request, { params }: Params) {
+  const { slug } = await params;
+  const guard = await requireTenantAccess(slug);
+  if (!guard.ok) return guard.response;
+  const { tenant } = guard.value;
 
   const body = await request.json();
   const { gender, serviceTypeId, name, priceArea5, priceArea3, priceSingle, sortOrder, isActive } = body;
 
   if (!gender || !serviceTypeId || !name || priceSingle == null) {
     return NextResponse.json({ error: "Pflichtfelder fehlen" }, { status: 400 });
+  }
+  if (!(await serviceTypeBelongsTo(serviceTypeId, tenant.id))) {
+    return notFound("Leistungsart");
   }
 
   const service = await prisma.tenantService.create({
@@ -65,26 +64,22 @@ export async function POST(
   return NextResponse.json(service, { status: 201 });
 }
 
-export async function PUT(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
-
+export async function PUT(request: Request, { params }: Params) {
   const { slug } = await params;
-  const tenant = await prisma.tenant.findUnique({ where: { slug } });
-  if (!tenant) {
-    return NextResponse.json({ error: "Tenant nicht gefunden" }, { status: 404 });
-  }
+  const guard = await requireTenantAccess(slug);
+  if (!guard.ok) return guard.response;
+  const { tenant } = guard.value;
 
   const body = await request.json();
   const { id, gender, serviceTypeId, name, priceArea5, priceArea3, priceSingle, sortOrder, isActive } = body;
 
   if (!id) {
     return NextResponse.json({ error: "Service ID fehlt" }, { status: 400 });
+  }
+  const existing = await prisma.tenantService.findFirst({ where: { id, tenantId: tenant.id } });
+  if (!existing) return notFound("Service");
+  if (serviceTypeId && !(await serviceTypeBelongsTo(serviceTypeId, tenant.id))) {
+    return notFound("Leistungsart");
   }
 
   const service = await prisma.tenantService.update({
@@ -105,14 +100,10 @@ export async function PUT(
   return NextResponse.json(service);
 }
 
-export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
+export async function DELETE(request: Request, { params }: Params) {
+  const { slug } = await params;
+  const guard = await requireTenantAccess(slug);
+  if (!guard.ok) return guard.response;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
@@ -121,7 +112,10 @@ export async function DELETE(
     return NextResponse.json({ error: "Service ID fehlt" }, { status: 400 });
   }
 
-  await prisma.tenantService.delete({ where: { id } });
+  const { count } = await prisma.tenantService.deleteMany({
+    where: { id, tenantId: guard.value.tenant.id },
+  });
+  if (count === 0) return notFound("Service");
 
   return NextResponse.json({ success: true });
 }

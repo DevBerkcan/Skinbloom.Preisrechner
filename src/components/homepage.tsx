@@ -18,6 +18,7 @@ import ComparisonManager from "./ComparisonManager";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { RotateCcw } from "lucide-react";
+import { TenantProvider } from "./TenantContext";
 
 export interface TenantConfig {
   id: string;
@@ -182,6 +183,7 @@ const Home = ({ tenant, pricingData: propPricingData }: HomeProps = {}) => {
   }
 
   return (
+    <TenantProvider value={tenant}>
     <div className="w-full bg-gray-50 dark:bg-gray-900 text-white overflow-hidden relative">
       <div className="min-h-[calc(100vh-0px)] overflow-auto pb-48 mb-0">
 
@@ -239,7 +241,7 @@ const Home = ({ tenant, pricingData: propPricingData }: HomeProps = {}) => {
                 selectedAreas={selectedItems.map((item) => item.treatment.name)}
               />
               <button
-                className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gray-400 text-sm text-white font-medium min-h-[44px] hover:bg-gray-500 hover:shadow-md transition-all duration-200 active:scale-95 no-print"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gray-400 dark:bg-gray-700 text-sm text-white dark:text-gray-100 font-medium min-h-[44px] hover:bg-gray-500 dark:hover:bg-gray-600 hover:shadow-md transition-all duration-200 active:scale-95 no-print"
                 onClick={handleReset}
               >
                 <RotateCcw size={16} />
@@ -316,6 +318,7 @@ const Home = ({ tenant, pricingData: propPricingData }: HomeProps = {}) => {
         currentGender={gender}
       />
     </div>
+    </TenantProvider>
   );
 };
 

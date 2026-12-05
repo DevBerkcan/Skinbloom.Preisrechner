@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSession } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Building2,
   Search,
   Plus,
-  ArrowLeft,
+  LogOut,
   RefreshCw,
   ExternalLink,
   Settings,
@@ -19,6 +19,9 @@ import {
   Layers,
   X,
 } from "lucide-react";
+import { LogoUpload } from "@/components/LogoUpload";
+import { BrandLogo } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 interface TenantWithCounts {
@@ -40,6 +43,20 @@ interface TenantWithCounts {
   };
 }
 
+const EMPTY_TENANT = {
+  name: "",
+  slug: "",
+  mainColor: "#059669",
+  secondaryColor: "#D4A574",
+  logoUrl: "",
+  contactEmail: "",
+  contactPhone: "",
+  website: "",
+  adminUsername: "",
+  adminPassword: "",
+  copyFromTenantId: "",
+};
+
 export default function ControlPlatformPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -57,22 +74,12 @@ export default function ControlPlatformPage() {
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [newTenant, setNewTenant] = useState({
-    name: "",
-    slug: "",
-    mainColor: "#059669",
-    secondaryColor: "#D4A574",
-    logoUrl: "",
-    contactEmail: "",
-    contactPhone: "",
-    website: "",
-    adminUsername: "",
-    adminPassword: "",
-  });
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [newTenant, setNewTenant] = useState(EMPTY_TENANT);
 
   useEffect(() => {
     if (status === "unauthenticated") {
-      router.push("/api/auth/signin");
+      router.push("/login");
     }
   }, [status, router]);
 
@@ -116,6 +123,7 @@ export default function ControlPlatformPage() {
   const createTenant = async () => {
     if (!newTenant.name || !newTenant.slug) return;
     setCreating(true);
+    setCreateError(null);
     try {
       const res = await fetch("/api/tenants", {
         method: "POST",
@@ -125,25 +133,15 @@ export default function ControlPlatformPage() {
 
       if (res.ok) {
         setShowAddForm(false);
-        setNewTenant({
-          name: "",
-          slug: "",
-          mainColor: "#059669",
-          secondaryColor: "#D4A574",
-          logoUrl: "",
-          contactEmail: "",
-          contactPhone: "",
-          website: "",
-          adminUsername: "",
-          adminPassword: "",
-        });
+        setNewTenant(EMPTY_TENANT);
         fetchTenants();
       } else {
-        const error = await res.json();
-        console.error(error.error || "Fehler beim Erstellen");
+        const error = await res.json().catch(() => null);
+        setCreateError(error?.error || "Fehler beim Erstellen");
       }
     } catch (error) {
       console.error("Fehler beim Erstellen des Mandanten:", error);
+      setCreateError("Fehler beim Erstellen");
     }
     setCreating(false);
   };
@@ -204,16 +202,21 @@ export default function ControlPlatformPage() {
       <div className="max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-4">
-            <Link href="/" className="flex items-center gap-1 text-emerald-600 hover:underline">
-              <ArrowLeft size={18} />
-              Zurück
-            </Link>
-            <div className="flex items-center gap-2">
-              <Building2 size={24} className="text-emerald-600" />
-              <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-100">Control Platform</h1>
+            <BrandLogo className="h-12 w-auto" />
+            <div className="hidden sm:flex items-center gap-2 pl-4 border-l border-gray-200 dark:border-gray-700">
+              <Building2 size={20} className="text-emerald-600" />
+              <h1 className="text-xl font-bold text-gray-800 dark:text-gray-100">Mandanten</h1>
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <button
+              onClick={() => signOut({ callbackUrl: "/login" })}
+              className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+              title="Abmelden"
+            >
+              <LogOut size={18} />
+            </button>
             <button
               onClick={fetchTenants}
               className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
@@ -306,6 +309,26 @@ export default function ControlPlatformPage() {
                   />
                 </div>
               </div>
+              <div className="md:col-span-2">
+                <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
+                  Leistungen übernehmen von (optional)
+                </label>
+                <select
+                  value={newTenant.copyFromTenantId}
+                  onChange={(e) => setNewTenant({ ...newTenant, copyFromTenantId: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg"
+                >
+                  <option value="">Leer starten</option>
+                  {tenants.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t._count.services} Leistungen)
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Kopiert alle Behandlungsarten und Preise. Danach kannst du sie unter „Services“ anpassen.
+                </p>
+              </div>
               <div>
                 <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Hauptfarbe</label>
                 <div className="flex items-center gap-2">
@@ -341,12 +364,10 @@ export default function ControlPlatformPage() {
                 </div>
               </div>
               <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Logo URL (optional)</label>
-                <input
-                  placeholder="/assets/logo.png"
-                  value={newTenant.logoUrl}
-                  onChange={(e) => setNewTenant({ ...newTenant, logoUrl: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg"
+                <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Logo (optional)</label>
+                <LogoUpload
+                  value={newTenant.logoUrl || null}
+                  onChange={(logoUrl) => setNewTenant({ ...newTenant, logoUrl: logoUrl ?? "" })}
                 />
               </div>
               <div>
@@ -389,6 +410,12 @@ export default function ControlPlatformPage() {
                 />
               </div>
             </div>
+
+            {createError && (
+              <div className="mt-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 rounded-lg text-sm">
+                {createError}
+              </div>
+            )}
 
             <div className="flex justify-end gap-3 mt-4">
               <button

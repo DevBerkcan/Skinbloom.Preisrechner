@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
+import { useTenant } from "./TenantContext";
 import { generateQuotePDF, downloadPDF } from "@/lib/pdfGenerator";
 
 interface PDFButtonProps {
@@ -27,6 +28,7 @@ export function PDFButton({
   total,
   disabled = false,
 }: PDFButtonProps) {
+  const tenant = useTenant();
   const [isGenerating, setIsGenerating] = useState(false);
 
   const handleGeneratePDF = async () => {
@@ -44,6 +46,7 @@ export function PDFButton({
         discountPercent,
         total,
         date: new Date(),
+        tenant,
       });
 
       const filename = `Angebot_${customerName.replace(/\s+/g, "_")}_${

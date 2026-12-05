@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import SessionProvider from "@/components/sessionProvider";
 import { ThemeProvider } from "@/components/ThemeProvider";
 
@@ -16,9 +17,11 @@ const geistMono = localFont({
   weight: "100 900",
 });
 
+const THEME_INIT_SCRIPT = `try{var t=localStorage.getItem("zoey-theme")||"system";var d=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add(d?"dark":"light")}catch(e){}`;
+
 export const metadata: Metadata = {
-  title: "Skinbloom Preisrechner",
-  description: "Preisrechner für Skinbloom",
+  title: "Gentle Calc",
+  description: "Gentle Calc by GentleGroup – Preisrechner für Behandlungen",
 };
 
 export default async function RootLayout({
@@ -26,9 +29,13 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getServerSession();
+  const session = await getServerSession(authOptions);
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="de" suppressHydrationWarning>
+      <head>
+        {/* Theme vor dem ersten Zeichnen setzen, damit die Seite nicht hell aufblitzt */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >

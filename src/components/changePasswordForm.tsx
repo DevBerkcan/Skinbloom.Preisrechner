@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { signOut } from "next-auth/react";
 
 const ChangePasswordForm = () => {
   const [oldPassword, setOldPassword] = useState("");
@@ -17,6 +16,7 @@ const ChangePasswordForm = () => {
       return;
     }
 
+    setError("");
     const response = await fetch("/api/changePassword", {
       method: "POST",
       headers: {
@@ -28,7 +28,8 @@ const ChangePasswordForm = () => {
     if (response.ok) {
       window.location.reload();
     } else {
-      signOut();
+      const data = await response.json().catch(() => null);
+      setError(data?.error || "Passwort konnte nicht geändert werden.");
     }
   };
 

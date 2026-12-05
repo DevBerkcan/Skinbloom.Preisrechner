@@ -1,11 +1,11 @@
-import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
+import { getAuth, homePathFor } from "@/lib/authz";
 
 export default async function Page() {
-  const session = await getServerSession();
-  if (!session) {
-    redirect("/api/auth/signin");
+  const auth = await getAuth();
+  if (!auth) {
+    redirect("/login");
   }
 
-  redirect("/skinbloom");
+  redirect(homePathFor(auth));
 }

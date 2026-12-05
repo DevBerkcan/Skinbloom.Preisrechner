@@ -1,13 +1,33 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
 import prisma from "@/lib/prisma";
+import { requireSuperAdmin } from "@/lib/authz";
+import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
+
+const adminSelect = {
+  id: true,
+  username: true,
+  tenantId: true,
+  updateAt: true,
+  // Passwort wird NICHT zurueckgegeben
+} as const;
+
+const passwordTooShort = () =>
+  NextResponse.json(
+    { error: `Passwort muss mindestens ${MIN_PASSWORD_LENGTH} Zeichen haben` },
+    { status: 400 }
+  );
+
+async function usernameTaken(username: string, exceptId?: string) {
+  const existing = await prisma.admin.findFirst({
+    where: { username, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
+  });
+  return existing !== null;
+}
 
 // GET - Alle Admins laden (optional mit tenantId Filter)
 export async function GET(request: Request) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
+  const guard = await requireSuperAdmin();
+  if (!guard.ok) return guard.response;
 
   try {
     const { searchParams } = new URL(request.url);
@@ -15,13 +35,7 @@ export async function GET(request: Request) {
 
     const admins = await prisma.admin.findMany({
       where: tenantId ? { tenantId } : {},
-      select: {
-        id: true,
-        username: true,
-        tenantId: true,
-        updateAt: true,
-        // Passwort wird NICHT zurueckgegeben
-      },
+      select: adminSelect,
       orderBy: { username: "asc" },
     });
 
@@ -37,10 +51,8 @@ export async function GET(request: Request) {
 
 // POST - Neuen Admin erstellen
 export async function POST(request: Request) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
+  const guard = await requireSuperAdmin();
+  if (!guard.ok) return guard.response;
 
   try {
     const body = await request.json();
@@ -52,19 +64,21 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    if (String(password).length < MIN_PASSWORD_LENGTH) return passwordTooShort();
+    if (await usernameTaken(username)) {
+      return NextResponse.json(
+        { error: "Dieser Benutzername ist bereits vergeben" },
+        { status: 409 }
+      );
+    }
 
     const admin = await prisma.admin.create({
       data: {
         username,
-        password,
+        password: await hashPassword(password),
         tenantId: tenantId || null,
       },
-      select: {
-        id: true,
-        username: true,
-        tenantId: true,
-        updateAt: true,
-      },
+      select: adminSelect,
     });
 
     return NextResponse.json(admin, { status: 201 });
@@ -79,10 +93,8 @@ export async function POST(request: Request) {
 
 // PUT - Admin aktualisieren
 export async function PUT(request: Request) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
+  const guard = await requireSuperAdmin();
+  if (!guard.ok) return guard.response;
 
   try {
     const body = await request.json();
@@ -96,19 +108,34 @@ export async function PUT(request: Request) {
     }
 
     const updateData: Record<string, unknown> = {};
-    if (username !== undefined) updateData.username = username;
-    if (password !== undefined) updateData.password = password;
-    if (tenantId !== undefined) updateData.tenantId = tenantId;
+    if (username !== undefined) {
+      if (await usernameTaken(username, id)) {
+        return NextResponse.json(
+          { error: "Dieser Benutzername ist bereits vergeben" },
+          { status: 409 }
+        );
+      }
+      updateData.username = username;
+    }
+    if (password !== undefined && password !== "") {
+      if (String(password).length < MIN_PASSWORD_LENGTH) return passwordTooShort();
+      updateData.password = await hashPassword(password);
+    }
+    if (tenantId !== undefined) {
+      // Verhindert, dass man sich selbst die Superadmin-Rechte entzieht.
+      if (id === guard.value.adminId && tenantId) {
+        return NextResponse.json(
+          { error: "Du kannst dich nicht selbst einem Mandanten zuordnen" },
+          { status: 400 }
+        );
+      }
+      updateData.tenantId = tenantId || null;
+    }
 
     const admin = await prisma.admin.update({
       where: { id },
       data: updateData,
-      select: {
-        id: true,
-        username: true,
-        tenantId: true,
-        updateAt: true,
-      },
+      select: adminSelect,
     });
 
     return NextResponse.json(admin);
@@ -123,10 +150,8 @@ export async function PUT(request: Request) {
 
 // DELETE - Admin loeschen
 export async function DELETE(request: Request) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
+  const guard = await requireSuperAdmin();
+  if (!guard.ok) return guard.response;
 
   try {
     const { searchParams } = new URL(request.url);
@@ -135,6 +160,12 @@ export async function DELETE(request: Request) {
     if (!id) {
       return NextResponse.json(
         { error: "Admin ID fehlt" },
+        { status: 400 }
+      );
+    }
+    if (id === guard.value.adminId) {
+      return NextResponse.json(
+        { error: "Du kannst deinen eigenen Zugang nicht löschen" },
         { status: 400 }
       );
     }

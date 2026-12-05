@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Mail, Loader2, Check } from "lucide-react";
+import { useTenant } from "./TenantContext";
 import { generateQuotePDF } from "@/lib/pdfGenerator";
 
 interface EmailButtonProps {
@@ -27,6 +28,7 @@ export function EmailButton({
   total,
   disabled = false,
 }: EmailButtonProps) {
+  const tenant = useTenant();
   const [isSending, setIsSending] = useState(false);
   const [sent, setSent] = useState(false);
 
@@ -46,6 +48,7 @@ export function EmailButton({
         discountPercent,
         total,
         date: new Date(),
+        tenant,
       });
 
       // Send via API
@@ -53,6 +56,7 @@ export function EmailButton({
       formData.append("email", customerEmail);
       formData.append("customerName", customerName);
       formData.append("pdf", pdfBlob, "angebot.pdf");
+      if (tenant?.slug) formData.append("tenantSlug", tenant.slug);
 
       const response = await fetch("/api/offers/send-email", {
         method: "POST",
@@ -60,14 +64,15 @@ export function EmailButton({
       });
 
       if (!response.ok) {
-        throw new Error("Email send failed");
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error || "E-Mail konnte nicht gesendet werden");
       }
 
       setSent(true);
       setTimeout(() => setSent(false), 3000);
     } catch (error) {
       console.error("Error sending email:", error);
-      alert("Fehler beim Senden der E-Mail. Bitte prüfen Sie die Konfiguration.");
+      alert(error instanceof Error ? error.message : "Fehler beim Senden der E-Mail.");
     } finally {
       setIsSending(false);
     }

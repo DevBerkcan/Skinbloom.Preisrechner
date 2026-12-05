@@ -48,7 +48,7 @@ export default function CustomersAdminPage() {
 
   useEffect(() => {
     if (status === "unauthenticated") {
-      router.push("/api/auth/signin");
+      router.push("/login");
     }
   }, [status, router]);
 
@@ -61,7 +61,7 @@ export default function CustomersAdminPage() {
   const fetchCustomers = async () => {
     setLoading(true);
     try {
-      const response = await fetch("/api/customers");
+      const response = await fetch(`/api/customers?slug=${encodeURIComponent(slug)}`);
       if (response.ok) {
         const data = await response.json();
         setCustomers(data);
@@ -214,8 +214,7 @@ export default function CustomersAdminPage() {
                       <div className="flex items-center gap-4">
                         {customer.totalPrice && (
                           <span
-                            className="px-3 py-1 rounded-full text-sm font-medium text-white"
-                            style={{ backgroundColor: "#c49994" }}
+                            className="px-3 py-1 rounded-full text-sm font-medium text-white bg-main-color"
                           >
                             {customer.totalPrice.toFixed(2)}€
                           </span>

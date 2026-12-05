@@ -1,40 +1,29 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
 import prisma from "@/lib/prisma";
+import { requireTenantAccess } from "@/lib/authz";
 
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
+type Params = { params: Promise<{ slug: string }> };
+
+const notFound = () =>
+  NextResponse.json({ error: "Leistungsart nicht gefunden" }, { status: 404 });
+
+export async function GET(request: Request, { params }: Params) {
   const { slug } = await params;
-
-  const tenant = await prisma.tenant.findUnique({ where: { slug } });
-  if (!tenant) {
-    return NextResponse.json({ error: "Tenant nicht gefunden" }, { status: 404 });
-  }
+  const guard = await requireTenantAccess(slug);
+  if (!guard.ok) return guard.response;
 
   const serviceTypes = await prisma.tenantServiceType.findMany({
-    where: { tenantId: tenant.id },
+    where: { tenantId: guard.value.tenant.id },
     orderBy: { sortOrder: "asc" },
   });
 
   return NextResponse.json(serviceTypes);
 }
 
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
-
+export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;
-  const tenant = await prisma.tenant.findUnique({ where: { slug } });
-  if (!tenant) {
-    return NextResponse.json({ error: "Tenant nicht gefunden" }, { status: 404 });
-  }
+  const guard = await requireTenantAccess(slug);
+  if (!guard.ok) return guard.response;
 
   const body = await request.json();
   const { name, sortOrder } = body;
@@ -45,7 +34,7 @@ export async function POST(
 
   const serviceType = await prisma.tenantServiceType.create({
     data: {
-      tenantId: tenant.id,
+      tenantId: guard.value.tenant.id,
       name,
       sortOrder: sortOrder ?? 0,
       isActive: true,
@@ -55,14 +44,10 @@ export async function POST(
   return NextResponse.json(serviceType, { status: 201 });
 }
 
-export async function PUT(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
+export async function PUT(request: Request, { params }: Params) {
+  const { slug } = await params;
+  const guard = await requireTenantAccess(slug);
+  if (!guard.ok) return guard.response;
 
   const body = await request.json();
   const { id, name, sortOrder, isActive } = body;
@@ -70,6 +55,10 @@ export async function PUT(
   if (!id) {
     return NextResponse.json({ error: "ServiceType ID fehlt" }, { status: 400 });
   }
+  const existing = await prisma.tenantServiceType.findFirst({
+    where: { id, tenantId: guard.value.tenant.id },
+  });
+  if (!existing) return notFound();
 
   const serviceType = await prisma.tenantServiceType.update({
     where: { id },
@@ -79,14 +68,10 @@ export async function PUT(
   return NextResponse.json(serviceType);
 }
 
-export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
-  }
+export async function DELETE(request: Request, { params }: Params) {
+  const { slug } = await params;
+  const guard = await requireTenantAccess(slug);
+  if (!guard.ok) return guard.response;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
@@ -95,7 +80,11 @@ export async function DELETE(
     return NextResponse.json({ error: "ServiceType ID fehlt" }, { status: 400 });
   }
 
-  await prisma.tenantServiceType.delete({ where: { id } });
+  // Zugehörige Leistungen werden per onDelete: Cascade mitgelöscht.
+  const { count } = await prisma.tenantServiceType.deleteMany({
+    where: { id, tenantId: guard.value.tenant.id },
+  });
+  if (count === 0) return notFound();
 
   return NextResponse.json({ success: true });
 }

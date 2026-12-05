@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useParams } from "next/navigation";
 import {
   Dialog,
   DialogContent,
@@ -41,6 +42,9 @@ const CustomerDialog = ({
   triggerClassName,
   triggerLabel,
 }: CustomerDialogProps) => {
+  // Der Dialog lebt auf /[slug] – darüber wird der Kunde dem Mandanten zugeordnet.
+  const params = useParams<{ slug?: string }>();
+  const tenantSlug = params?.slug;
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [savedCustomer, setSavedCustomer] = useState<CustomerData | null>(null);
@@ -78,6 +82,7 @@ const CustomerDialog = ({
           ...formData,
           selectedAreas,
           totalPrice,
+          tenantSlug,
         }),
       });
 
@@ -124,7 +129,7 @@ const CustomerDialog = ({
           {savedCustomer ? (
             <>
               <DialogHeader>
-                <DialogTitle className="flex items-center gap-2" style={{ color: "#c49994" }}>
+                <DialogTitle className="flex items-center gap-2 text-main-color">
                   <CheckCircle size={24} />
                   Kunde gespeichert!
                 </DialogTitle>
@@ -133,8 +138,11 @@ const CustomerDialog = ({
                 </DialogDescription>
               </DialogHeader>
               <div className="mt-4 space-y-4">
-                <div className="p-4 rounded-lg" style={{ backgroundColor: "#c4999420" }}>
-                  <p className="text-sm mb-3" style={{ color: "#c49994" }}>
+                <div
+                  className="p-4 rounded-lg"
+                  style={{ backgroundColor: "color-mix(in srgb, var(--tenant-main-color) 12%, transparent)" }}
+                >
+                  <p className="text-sm mb-3 text-main-color">
                     Jetzt können Sie ein Angebot als PDF erstellen oder per E-Mail versenden.
                   </p>
                   <div className="flex flex-wrap gap-2">

@@ -1,17 +1,18 @@
-import { getServerSession } from "next-auth";
 import { redirect, notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
+import { canAccessTenant, getAuth, homePathFor } from "@/lib/authz";
 import { transformToGenderPricingData } from "@/lib/transformPricingData";
 import Home from "@/components/homepage";
+import { TenantThemeStyle } from "@/components/TenantThemeStyle";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
 export default async function TenantPage({ params }: PageProps) {
-  const session = await getServerSession();
-  if (!session) {
-    redirect("/api/auth/signin");
+  const auth = await getAuth();
+  if (!auth) {
+    redirect("/login");
   }
 
   const { slug } = await params;
@@ -32,6 +33,9 @@ services: {
   if (!tenant) {
     notFound();
   }
+  if (!canAccessTenant(auth, tenant.id)) {
+    redirect(homePathFor(auth));
+  }
 
   const pricingData = transformToGenderPricingData(tenant.services);
 
@@ -48,15 +52,9 @@ services: {
   };
 
   return (
-    <div
-      style={
-        {
-          "--tenant-main-color": tenant.mainColor,
-          "--tenant-secondary-color": tenant.secondaryColor,
-        } as React.CSSProperties
-      }
-    >
+    <>
+      <TenantThemeStyle mainColor={tenant.mainColor} secondaryColor={tenant.secondaryColor} />
       <Home tenant={tenantConfig} pricingData={pricingData} />
-    </div>
+    </>
   );
 }

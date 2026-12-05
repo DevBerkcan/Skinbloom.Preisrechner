@@ -64,6 +64,9 @@ model Admin {
   username String
   password String
   updateAt DateTime @updatedAt
+  // Schutz vor Passwort-Raten: Fehlversuche in Folge und Sperre bis zu diesem Zeitpunkt
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
   tenantId String?
   tenant   Tenant?  @relation(fields: [tenantId], references: [id])
 }
