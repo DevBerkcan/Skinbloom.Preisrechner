@@ -1,5 +1,6 @@
 "use client";
 
+import { TEMPLATES, templateById } from "@/lib/templates";
 import { useEffect, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
@@ -20,9 +21,10 @@ import {
   X,
 } from "lucide-react";
 import { LogoUpload } from "@/components/LogoUpload";
+import { clearPersonalBrowserData } from "@/hooks/useLocalStorage";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { TypeToConfirmDialog } from "@/components/ui/TypeToConfirmDialog";
 
 interface TenantWithCounts {
   id: string;
@@ -35,6 +37,8 @@ interface TenantWithCounts {
   contactPhone: string | null;
   website: string | null;
   isActive: boolean;
+  isDemo?: boolean;
+  plan?: string;
   createdAt: string;
   _count: {
     services: number;
@@ -55,6 +59,8 @@ const EMPTY_TENANT = {
   adminUsername: "",
   adminPassword: "",
   copyFromTenantId: "",
+  industry: "beauty",
+  exampleServices: true,
 };
 
 export default function ControlPlatformPage() {
@@ -161,14 +167,16 @@ export default function ControlPlatformPage() {
     setToggling(null);
   };
 
-  const deleteTenant = async () => {
-    if (!confirmDialog.tenantId) return;
-    try {
-      await fetch(`/api/tenants?id=${confirmDialog.tenantId}`, { method: "DELETE" });
-      setTenants(tenants.filter((t) => t.id !== confirmDialog.tenantId));
-    } catch (error) {
-      console.error("Fehler:", error);
-    }
+  const deleteTenant = async (typed: string): Promise<string | null> => {
+    if (!confirmDialog.tenantId) return null;
+    const res = await fetch(`/api/tenants?id=${confirmDialog.tenantId}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmName: typed }),
+    });
+    if (!res.ok) return (await res.json().catch(() => ({}))).error || "Löschen fehlgeschlagen";
+    setTenants(tenants.filter((t) => t.id !== confirmDialog.tenantId));
+    return null;
   };
 
   const filteredTenants = tenants.filter((t) => {
@@ -200,7 +208,7 @@ export default function ControlPlatformPage() {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-4 md:p-8">
       <div className="max-w-7xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-4">
             <BrandLogo className="h-12 w-auto" />
             <div className="hidden sm:flex items-center gap-2 pl-4 border-l border-gray-200 dark:border-gray-700">
@@ -208,10 +216,24 @@ export default function ControlPlatformPage() {
               <h1 className="text-xl font-bold text-gray-800 dark:text-gray-100">Mandanten</h1>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <ThemeToggle />
+            {[
+              ["/admin/metrics", "Kennzahlen"],
+              ["/admin/demos", "Demos"],
+              ["/admin/trash", "Papierkorb"],
+              ["/admin/legal", "Rechtstexte"],
+              ["/konto/sicherheit", "Sicherheit"],
+            ].map(([href, label]) => (
+              <Link key={href} href={href} className="px-2 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100">
+                {label}
+              </Link>
+            ))}
             <button
-              onClick={() => signOut({ callbackUrl: "/login" })}
+              onClick={() => {
+                clearPersonalBrowserData();
+                signOut({ callbackUrl: "/login" });
+              }}
               className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
               title="Abmelden"
             >
@@ -260,7 +282,7 @@ export default function ControlPlatformPage() {
         <div className="flex flex-col sm:flex-row gap-4 mb-6">
           <div className="relative flex-1">
             <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
+            <input aria-label="Suche nach Name oder Slug"
               type="text"
               placeholder="Suche nach Name oder Slug..."
               value={searchTerm}
@@ -291,7 +313,7 @@ export default function ControlPlatformPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
               <div>
                 <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Name *</label>
-                <input
+                <input aria-label="Name"
                   placeholder="z.B. Beauty Salon München"
                   value={newTenant.name}
                   onChange={(e) => handleNameChange(e.target.value)}
@@ -302,23 +324,56 @@ export default function ControlPlatformPage() {
                 <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Slug (URL-Pfad) *</label>
                 <div className="flex items-center gap-2">
                   <span className="text-gray-400 dark:text-gray-500 text-sm">/</span>
-                  <input
+                  <input aria-label="Slug (URL-Pfad)"
                     value={newTenant.slug}
                     onChange={(e) => setNewTenant({ ...newTenant, slug: e.target.value })}
                     className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg font-mono"
                   />
                 </div>
               </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
-                  Leistungen übernehmen von (optional)
+              <div>
+                <label htmlFor="new-tenant-industry" className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
+                  Branche
                 </label>
-                <select
+                <select id="new-tenant-industry"
+                  value={newTenant.industry}
+                  disabled={Boolean(newTenant.copyFromTenantId)}
+                  onChange={(e) => setNewTenant({ ...newTenant, industry: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg disabled:opacity-50"
+                >
+                  {TEMPLATES.map((t) => (
+                    <option key={t.id} value={t.id}>{t.label}</option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  {templateById(newTenant.industry)?.description}. Legt Begriffe und Auswahl fest.
+                </p>
+                <label className="mt-2 flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 accent-main-color"
+                    checked={newTenant.exampleServices}
+                    disabled={Boolean(newTenant.copyFromTenantId) || newTenant.industry === "custom"}
+                    onChange={(e) => setNewTenant({ ...newTenant, exampleServices: e.target.checked })}
+                  />
+                  <span>
+                    Beispiel-Leistungen anlegen
+                    <span className="block text-xs text-amber-700 dark:text-amber-400">
+                      Alle Preise sind Beispiele und werden als „Beispielpreis“ markiert, bis der Betrieb sie prüft.
+                    </span>
+                  </span>
+                </label>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
+                  Oder Leistungen übernehmen von
+                </label>
+                <select aria-label="Leistungen kopieren von"
                   value={newTenant.copyFromTenantId}
                   onChange={(e) => setNewTenant({ ...newTenant, copyFromTenantId: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg"
                 >
-                  <option value="">Leer starten</option>
+                  <option value="">Nicht kopieren (Branchenvorlage)</option>
                   {tenants.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name} ({t._count.services} Leistungen)
@@ -326,19 +381,19 @@ export default function ControlPlatformPage() {
                   ))}
                 </select>
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Kopiert alle Behandlungsarten und Preise. Danach kannst du sie unter „Services“ anpassen.
+                  Kopiert Begriffe, Kategorien, Preise und Bedingungen. Danach kannst du sie unter „Services“ anpassen.
                 </p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Hauptfarbe</label>
                 <div className="flex items-center gap-2">
-                  <input
+                  <input aria-label="Hauptfarbe (Farbwähler)"
                     type="color"
                     value={newTenant.mainColor}
                     onChange={(e) => setNewTenant({ ...newTenant, mainColor: e.target.value })}
                     className="w-10 h-10 rounded cursor-pointer border border-gray-300"
                   />
-                  <input
+                  <input aria-label="Hauptfarbe (Hex-Code)"
                     type="text"
                     value={newTenant.mainColor}
                     onChange={(e) => setNewTenant({ ...newTenant, mainColor: e.target.value })}
@@ -349,13 +404,13 @@ export default function ControlPlatformPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Sekundärfarbe</label>
                 <div className="flex items-center gap-2">
-                  <input
+                  <input aria-label="Sekundärfarbe (Farbwähler)"
                     type="color"
                     value={newTenant.secondaryColor}
                     onChange={(e) => setNewTenant({ ...newTenant, secondaryColor: e.target.value })}
                     className="w-10 h-10 rounded cursor-pointer border border-gray-300"
                   />
-                  <input
+                  <input aria-label="Sekundärfarbe (Hex-Code)"
                     type="text"
                     value={newTenant.secondaryColor}
                     onChange={(e) => setNewTenant({ ...newTenant, secondaryColor: e.target.value })}
@@ -372,7 +427,7 @@ export default function ControlPlatformPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">E-Mail (optional)</label>
-                <input
+                <input aria-label="E-Mail (optional)"
                   type="email"
                   placeholder="info@example.com"
                   value={newTenant.contactEmail}
@@ -382,7 +437,7 @@ export default function ControlPlatformPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Telefon (optional)</label>
-                <input
+                <input aria-label="Telefon (optional)"
                   type="tel"
                   placeholder="+49 123 456789"
                   value={newTenant.contactPhone}
@@ -395,13 +450,13 @@ export default function ControlPlatformPage() {
             <div className="border-t border-gray-200 dark:border-gray-700 pt-4 mt-4">
               <h3 className="text-sm font-semibold text-gray-600 dark:text-gray-400 mb-3">Erster Zugang (optional)</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <input
+                <input aria-label="Benutzername"
                   placeholder="Benutzername"
                   value={newTenant.adminUsername}
                   onChange={(e) => setNewTenant({ ...newTenant, adminUsername: e.target.value })}
                   className="px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg"
                 />
-                <input
+                <input aria-label="Passwort"
                   type="password"
                   placeholder="Passwort"
                   value={newTenant.adminPassword}
@@ -494,6 +549,7 @@ export default function ControlPlatformPage() {
                     </td>
                     <td className="px-4 py-3">
                       <span className="font-medium text-gray-800 dark:text-gray-100">{tenant.name}</span>
+                      {tenant.isDemo && <span className="ml-2 rounded-full bg-blue-100 dark:bg-blue-900 px-2 py-0.5 text-xs text-blue-800 dark:text-blue-200">Demo</span>}
                     </td>
                     <td className="px-4 py-3">
                       <code className="text-sm text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded">
@@ -573,16 +629,15 @@ export default function ControlPlatformPage() {
         </div>
       </div>
 
-      <ConfirmDialog
+      <TypeToConfirmDialog
         open={confirmDialog.open}
         onOpenChange={(open) =>
           setConfirmDialog({ open, tenantId: open ? confirmDialog.tenantId : null, tenantName: open ? confirmDialog.tenantName : "" })
         }
-        title="Mandant löschen"
-        description={`"${confirmDialog.tenantName}" wirklich löschen? Alle Services, Kunden und Zugänge werden unwiderruflich gelöscht!`}
-        confirmLabel="Löschen"
-        cancelLabel="Abbrechen"
-        variant="danger"
+        title="Mandant in den Papierkorb"
+        description={`"${confirmDialog.tenantName}" wird sofort gesperrt und nach 30 Tagen mit allen Leistungen, Kunden und Zugängen endgültig gelöscht. Bis dahin lässt er sich im Papierkorb wiederherstellen.`}
+        expected={confirmDialog.tenantName}
+        confirmLabel="In den Papierkorb"
         onConfirm={deleteTenant}
       />
     </div>

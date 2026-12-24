@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireTenantAccess } from "@/lib/authz";
+import { requireTenantAccess, requireTenantOwner } from "@/lib/authz";
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -22,7 +22,7 @@ export async function GET(request: Request, { params }: Params) {
 
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;
-  const guard = await requireTenantAccess(slug);
+  const guard = await requireTenantOwner(slug);
   if (!guard.ok) return guard.response;
 
   const body = await request.json();
@@ -46,7 +46,7 @@ export async function POST(request: Request, { params }: Params) {
 
 export async function PUT(request: Request, { params }: Params) {
   const { slug } = await params;
-  const guard = await requireTenantAccess(slug);
+  const guard = await requireTenantOwner(slug);
   if (!guard.ok) return guard.response;
 
   const body = await request.json();
@@ -70,7 +70,7 @@ export async function PUT(request: Request, { params }: Params) {
 
 export async function DELETE(request: Request, { params }: Params) {
   const { slug } = await params;
-  const guard = await requireTenantAccess(slug);
+  const guard = await requireTenantOwner(slug);
   if (!guard.ok) return guard.response;
 
   const { searchParams } = new URL(request.url);

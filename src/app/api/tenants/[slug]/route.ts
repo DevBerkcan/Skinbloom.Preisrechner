@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireTenantAccess } from "@/lib/authz";
-import { transformToGenderPricingData } from "@/lib/transformPricingData";
+import { pricingInclude, transformToGenderPricingData } from "@/lib/transformPricingData";
+import { activeFinancing } from "@/lib/financing";
+import { vocabularyOf } from "@/lib/terms";
+import { activeConditions } from "@/lib/calculatorData";
 
 export async function GET(
   request: Request,
@@ -16,9 +19,10 @@ export async function GET(
     include: {
       services: {
         where: { isActive: true },
-        include: { serviceType: true },
+        include: pricingInclude,
         orderBy: { sortOrder: "asc" },
       },
+      financing: true,
     },
   });
 
@@ -39,6 +43,11 @@ export async function GET(
       contactEmail: tenant.contactEmail,
       contactPhone: tenant.contactPhone,
       website: tenant.website,
+      financing: activeFinancing(tenant.financing),
+      healthFieldEnabled: tenant.healthFieldEnabled,
+      hasPrivacyNotice: Boolean(tenant.privacyNotice),
+      vocabulary: vocabularyOf(tenant),
+      conditions: await activeConditions(tenant.id),
     },
     pricingData,
   });

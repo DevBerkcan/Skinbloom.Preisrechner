@@ -45,3 +45,9 @@ export function darkModeVariant(hex: string): string {
   }
   return "#ffffff";
 }
+
+/** Kontrast von weißer Schrift auf der Farbe (Knöpfe in Mandantenfarbe). null = ungültige Farbe. */
+export function whiteTextContrast(hex: string): number | null {
+  const rgb = parseHex(hex);
+  return rgb ? contrast(rgb, [255, 255, 255]) : null;
+}

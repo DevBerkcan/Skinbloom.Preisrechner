@@ -1,5 +1,6 @@
 "use client";
 
+import { formatEuro } from "@/lib/format";
 import { useState } from "react";
 import { Save, Scale, Trash2, Upload, X } from "lucide-react";
 import {
@@ -10,6 +11,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { COMPARISON_ITEM, SELECTED_TYPE } from "@/app/types/types";
+import { useVocabulary } from "./TenantContext";
 
 interface ComparisonManagerProps {
   selectedItems: SELECTED_TYPE[];
@@ -31,6 +33,7 @@ const ComparisonManager = ({
   onDeleteComparison,
   onClearAllComparisons,
 }: ComparisonManagerProps) => {
+  const vocab = useVocabulary();
   const [showModal, setShowModal] = useState(false);
 
   return (
@@ -76,7 +79,7 @@ const ComparisonManager = ({
                 <Scale size={48} className="mx-auto mb-4 opacity-30" />
                 <p>Noch keine Varianten gespeichert.</p>
                 <p className="text-sm mt-2">
-                  Wähle Areale aus und klicke auf &quot;Zwischenspeichern&quot;.
+                  Wähle {vocab.terms.items} aus und klicke auf &quot;Zwischenspeichern&quot;.
                 </p>
               </div>
             ) : (
@@ -97,7 +100,7 @@ const ComparisonManager = ({
                     </div>
                     <div className="text-right">
                       <p className="text-2xl font-bold text-main-color">
-                        {comparison.total.toFixed(2)}€
+                        {formatEuro(comparison.total)}
                       </p>
                       {comparison.discountPercent > 0 && (
                         <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -110,7 +113,7 @@ const ComparisonManager = ({
                   {/* Selected Areas */}
                   <div className="mb-3">
                     <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
-                      {comparison.selectedItems.length} Behandlung(en):
+                      {comparison.selectedItems.length} {comparison.selectedItems.length === 1 ? vocab.terms.item : vocab.terms.items}:
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {comparison.selectedItems.map((item, idx) => (
