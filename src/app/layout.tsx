@@ -20,7 +20,7 @@ const geistMono = localFont({
 const THEME_INIT_SCRIPT = `try{var t=localStorage.getItem("zoey-theme")||"system";var d=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add(d?"dark":"light")}catch(e){}`;
 
 export const metadata: Metadata = {
-  title: "Gentle Calc",
+  title: { default: "Gentle Calc", template: "%s – Gentle Calc" },
   description: "Gentle Calc by GentleGroup – Preisrechner für Behandlungen",
 };
 

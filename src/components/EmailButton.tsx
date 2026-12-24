@@ -3,29 +3,43 @@
 import { useState } from "react";
 import { Mail, Loader2, Check } from "lucide-react";
 import { useTenant } from "./TenantContext";
-import { generateQuotePDF } from "@/lib/pdfGenerator";
+import { generateQuotePDF, type PDFData, type PDFLine } from "@/lib/pdfGenerator";
 
 interface EmailButtonProps {
+  /** Gespeichertes Angebot – der Server versendet nur dieses, an die Adresse des Kunden */
+  offerId: string;
   customerName: string;
   customerEmail: string;
   customerPhone?: string;
   gender: string;
-  selectedAreas: { name: string; price: number }[];
+  selectedAreas: PDFLine[];
+  recurring?: PDFData["recurring"];
+  priceFrom?: boolean;
   subtotal: number;
   discountPercent: number;
+  discountAmount?: number;
   total: number;
+  /** Gültig bis / Datum des gespeicherten Angebots (ISO) */
+  validUntil?: string | null;
+  offerDate?: string;
   disabled?: boolean;
 }
 
 export function EmailButton({
+  offerId,
   customerName,
   customerEmail,
   customerPhone,
   gender,
   selectedAreas,
+  recurring,
+  priceFrom,
   subtotal,
   discountPercent,
+  discountAmount,
   total,
+  validUntil,
+  offerDate,
   disabled = false,
 }: EmailButtonProps) {
   const tenant = useTenant();
@@ -44,17 +58,20 @@ export function EmailButton({
         customerPhone,
         gender,
         selectedAreas,
+        recurring,
+        priceFrom,
         subtotal,
         discountPercent,
+        discountAmount,
         total,
-        date: new Date(),
+        date: offerDate ? new Date(offerDate) : new Date(),
+        validUntil: validUntil ? new Date(validUntil) : null,
         tenant,
       });
 
       // Send via API
       const formData = new FormData();
-      formData.append("email", customerEmail);
-      formData.append("customerName", customerName);
+      formData.append("offerId", offerId);
       formData.append("pdf", pdfBlob, "angebot.pdf");
       if (tenant?.slug) formData.append("tenantSlug", tenant.slug);
 

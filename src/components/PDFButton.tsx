@@ -3,17 +3,23 @@
 import { useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
 import { useTenant } from "./TenantContext";
-import { generateQuotePDF, downloadPDF } from "@/lib/pdfGenerator";
+import { generateQuotePDF, downloadPDF, type PDFData, type PDFLine } from "@/lib/pdfGenerator";
 
 interface PDFButtonProps {
   customerName: string;
   customerEmail?: string;
   customerPhone?: string;
   gender: string;
-  selectedAreas: { name: string; price: number }[];
+  selectedAreas: PDFLine[];
+  recurring?: PDFData["recurring"];
+  priceFrom?: boolean;
   subtotal: number;
   discountPercent: number;
+  discountAmount?: number;
   total: number;
+  /** Gültig bis / Datum des gespeicherten Angebots (ISO) */
+  validUntil?: string | null;
+  offerDate?: string;
   disabled?: boolean;
 }
 
@@ -23,9 +29,14 @@ export function PDFButton({
   customerPhone,
   gender,
   selectedAreas,
+  recurring,
+  priceFrom,
   subtotal,
   discountPercent,
+  discountAmount,
   total,
+  validUntil,
+  offerDate,
   disabled = false,
 }: PDFButtonProps) {
   const tenant = useTenant();
@@ -42,10 +53,14 @@ export function PDFButton({
         customerPhone,
         gender,
         selectedAreas,
+        recurring,
+        priceFrom,
         subtotal,
         discountPercent,
+        discountAmount,
         total,
-        date: new Date(),
+        date: offerDate ? new Date(offerDate) : new Date(),
+        validUntil: validUntil ? new Date(validUntil) : null,
         tenant,
       });
 

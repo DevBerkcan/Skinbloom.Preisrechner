@@ -1,15 +1,34 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireSuperAdmin } from "@/lib/authz";
+import { isRole, requireSuperAdmin } from "@/lib/authz";
 import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
+import { inviteMember, normalizeEmail, resendInvite } from "@/lib/accounts";
+import { limitError } from "@/lib/plans";
 
 const adminSelect = {
   id: true,
   username: true,
   tenantId: true,
   updateAt: true,
-  // Passwort wird NICHT zurueckgegeben
+  role: true,
+  email: true,
+  invitedAt: true,
+  lastLoginAt: true,
+  totpEnabledAt: true,
+  // Passwort und 2FA-Geheimnis werden NICHT zurückgegeben
 } as const;
+
+/** E-Mail aus dem Request: undefined = nicht ändern, null = entfernen; false = ungültig */
+function emailField(raw: unknown): string | null | undefined | false {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  return normalizeEmail(raw) ?? false;
+}
+
+async function emailTaken(email: string, exceptId?: string) {
+  const existing = await prisma.admin.findFirst({ where: { email, ...(exceptId ? { NOT: { id: exceptId } } : {}) } });
+  return existing !== null;
+}
 
 const passwordTooShort = () =>
   NextResponse.json(
@@ -57,6 +76,22 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const { username, password, tenantId } = body;
+    const role = body.role === undefined ? "owner" : body.role;
+    if (!isRole(role)) return NextResponse.json({ error: "Rolle muss owner oder staff sein" }, { status: 400 });
+    const email = emailField(body.email);
+    if (email === false) return NextResponse.json({ error: "Ungültige E-Mail-Adresse" }, { status: 400 });
+    if (tenantId) {
+      const planError = await limitError(tenantId, "team");
+      if (planError) return NextResponse.json({ error: planError }, { status: 403 });
+    }
+
+    // Einladung per E-Mail statt Passwort
+    if (body.invite === true) {
+      if (!email) return NextResponse.json({ error: "Für eine Einladung bitte eine E-Mail-Adresse angeben" }, { status: 400 });
+      const result = await inviteMember({ tenantId: tenantId || null, email, role, invitedBy: guard.value.username, origin: new URL(request.url).origin });
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+      return NextResponse.json(result, { status: 201 });
+    }
 
     if (!username || !password) {
       return NextResponse.json(
@@ -71,12 +106,17 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
+    if (email && (await emailTaken(email))) {
+      return NextResponse.json({ error: "Diese E-Mail-Adresse ist bereits vergeben" }, { status: 409 });
+    }
 
     const admin = await prisma.admin.create({
       data: {
         username,
         password: await hashPassword(password),
         tenantId: tenantId || null,
+        role,
+        email: email ?? null,
       },
       select: adminSelect,
     });
@@ -107,7 +147,35 @@ export async function PUT(request: Request) {
       );
     }
 
+    if (body.resendInvite === true) {
+      const result = await resendInvite(id, guard.value.username, new URL(request.url).origin);
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+      return NextResponse.json(result);
+    }
+
     const updateData: Record<string, unknown> = {};
+    let endSessions = false;
+    if (body.role !== undefined) {
+      if (!isRole(body.role)) return NextResponse.json({ error: "Rolle muss owner oder staff sein" }, { status: 400 });
+      updateData.role = body.role;
+      endSessions = true;
+    }
+    const email = emailField(body.email);
+    if (email === false) return NextResponse.json({ error: "Ungültige E-Mail-Adresse" }, { status: 400 });
+    if (email !== undefined) {
+      if (email && (await emailTaken(email, id))) {
+        return NextResponse.json({ error: "Diese E-Mail-Adresse ist bereits vergeben" }, { status: 409 });
+      }
+      updateData.email = email;
+    }
+    // Notfall: 2FA eines anderen Superadmins zurücksetzen (z. B. Telefon verloren)
+    if (body.resetTwoFactor === true) {
+      if (id === guard.value.adminId) {
+        return NextResponse.json({ error: "Die eigene Zwei-Faktor-Anmeldung bitte unter Konto → Sicherheit ändern" }, { status: 400 });
+      }
+      Object.assign(updateData, { totpSecret: null, totpEnabledAt: null, totpLastStep: null, recoveryCodes: [] });
+      endSessions = true;
+    }
     if (username !== undefined) {
       if (await usernameTaken(username, id)) {
         return NextResponse.json(
@@ -120,6 +188,10 @@ export async function PUT(request: Request) {
     if (password !== undefined && password !== "") {
       if (String(password).length < MIN_PASSWORD_LENGTH) return passwordTooShort();
       updateData.password = await hashPassword(password);
+      updateData.invitedAt = null;
+      updateData.failedLogins = 0;
+      updateData.lockedUntil = null;
+      endSessions = true;
     }
     if (tenantId !== undefined) {
       // Verhindert, dass man sich selbst die Superadmin-Rechte entzieht.
@@ -130,7 +202,10 @@ export async function PUT(request: Request) {
         );
       }
       updateData.tenantId = tenantId || null;
+      endSessions = true;
     }
+    // Andere Zugänge: bestehende Sitzungen beenden (die eigene bleibt bestehen)
+    if (endSessions && id !== guard.value.adminId) updateData.sessionVersion = { increment: 1 };
 
     const admin = await prisma.admin.update({
       where: { id },
@@ -148,7 +223,7 @@ export async function PUT(request: Request) {
   }
 }
 
-// DELETE - Admin loeschen
+// DELETE - Admin löschen
 export async function DELETE(request: Request) {
   const guard = await requireSuperAdmin();
   if (!guard.ok) return guard.response;
@@ -174,9 +249,9 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Fehler beim Loeschen des Admins:", error);
+    console.error("Fehler beim Löschen des Admins:", error);
     return NextResponse.json(
-      { error: "Fehler beim Loeschen des Admins" },
+      { error: "Fehler beim Löschen des Admins" },
       { status: 500 }
     );
   }

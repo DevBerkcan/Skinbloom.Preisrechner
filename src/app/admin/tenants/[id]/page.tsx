@@ -18,6 +18,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { LogoUpload } from "@/components/LogoUpload";
+import { FinancingSettings } from "@/components/FinancingSettings";
 
 interface TenantData {
   id: string;
@@ -30,6 +31,13 @@ interface TenantData {
   contactPhone: string | null;
   website: string | null;
   isActive: boolean;
+  healthFieldEnabled: boolean;
+  privacyNotice: string | null;
+  retentionMonths: number | null;
+  plan: string;
+  maxDiscountStaff: number | null;
+  maxDiscountOwner: number | null;
+  isDemo: boolean;
 }
 
 interface AdminData {
@@ -37,7 +45,28 @@ interface AdminData {
   username: string;
   tenantId: string | null;
   updateAt: string;
+  role: string;
+  email: string | null;
+  invitedAt: string | null;
+  lastLoginAt: string | null;
 }
+
+interface PlanOption {
+  key: string;
+  label: string;
+  monthlyPriceCents: number | null;
+  limits: { services: number | null; team: number | null; publicCalculator: boolean; webhook: boolean };
+}
+
+const planSummary = (p: PlanOption) =>
+  [
+    p.monthlyPriceCents === null ? "Preis offen" : `${(p.monthlyPriceCents / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" })}/Monat`,
+    p.limits.services === null ? "Leistungen unbegrenzt" : `bis ${p.limits.services} Leistungen`,
+    p.limits.team === null ? "Zugänge unbegrenzt" : `bis ${p.limits.team} Zugänge`,
+    p.limits.publicCalculator ? "Online-Rechner" : "ohne Online-Rechner",
+    p.limits.webhook ? "Webhook" : "ohne Webhook",
+  ].join(" · ");
+const limitInput = (v: number | null) => (v === null ? "" : String(v));
 
 export default function TenantDetailPage() {
   const { data: session, status } = useSession();
@@ -47,16 +76,19 @@ export default function TenantDetailPage() {
 
   const [tenant, setTenant] = useState<TenantData | null>(null);
   const [admins, setAdmins] = useState<AdminData[]>([]);
+  const [plans, setPlans] = useState<PlanOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Gespeicherter Slug (Finanzierungs-API), unabhängig von ungespeicherten Eingaben
+  const [savedSlug, setSavedSlug] = useState<string | null>(null);
 
   // Neuer Admin
   const [newAdmin, setNewAdmin] = useState({ username: "", password: "" });
   const [creatingAdmin, setCreatingAdmin] = useState(false);
 
-  // Passwort aendern
+  // Passwort ändern
   const [editingPasswordId, setEditingPasswordId] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState<Record<string, boolean>>({});
@@ -79,6 +111,7 @@ export default function TenantDetailPage() {
       const [tenantsRes, adminsRes] = await Promise.all([
         fetch("/api/tenants"),
         fetch(`/api/admins?tenantId=${tenantId}`),
+        fetch("/api/platform/plans").then(async (r) => r.ok && setPlans(await r.json())),
       ]);
 
       if (tenantsRes.ok) {
@@ -88,6 +121,7 @@ export default function TenantDetailPage() {
         );
         if (found) {
           setTenant(found);
+          setSavedSlug(found.slug);
         } else {
           setError("Mandant nicht gefunden");
         }
@@ -125,10 +159,17 @@ export default function TenantDetailPage() {
           contactPhone: tenant.contactPhone || null,
           website: tenant.website || null,
           isActive: tenant.isActive,
+          healthFieldEnabled: tenant.healthFieldEnabled,
+          privacyNotice: tenant.privacyNotice ?? "",
+          retentionMonths: tenant.retentionMonths,
+          plan: tenant.plan,
+          maxDiscountStaff: tenant.maxDiscountStaff,
+          maxDiscountOwner: tenant.maxDiscountOwner,
         }),
       });
 
       if (res.ok) {
+        setSavedSlug(tenant.slug);
         setSuccess(true);
         setTimeout(() => setSuccess(false), 3000);
       } else {
@@ -144,15 +185,21 @@ export default function TenantDetailPage() {
 
   const deleteTenant = async () => {
     if (!tenant) return;
-    if (
-      !confirm(
-        `"${tenant.name}" wirklich loeschen?\n\nAlle Services, Kunden und Zugaenge werden unwiderruflich geloescht!`
-      )
-    )
-      return;
+    const typed = prompt(
+      `"${tenant.name}" in den Papierkorb legen?\n\nDer Mandant wird sofort gesperrt und nach 30 Tagen endgültig gelöscht. Zur Bestätigung den Namen eintippen:`
+    );
+    if (typed === null) return;
 
     try {
-      await fetch(`/api/tenants?id=${tenant.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/tenants?id=${tenant.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmName: typed }),
+      });
+      if (!res.ok) {
+        setError((await res.json().catch(() => ({}))).error || "Löschen fehlgeschlagen");
+        return;
+      }
       router.push("/admin/tenants");
     } catch (err) {
       console.error("Fehler:", err);
@@ -217,7 +264,7 @@ export default function TenantDetailPage() {
   };
 
   const deleteAdmin = async (adminId: string, username: string) => {
-    if (!confirm(`Zugang "${username}" wirklich loeschen?`)) return;
+    if (!confirm(`Zugang "${username}" wirklich löschen?`)) return;
     setError(null);
 
     try {
@@ -281,7 +328,7 @@ export default function TenantDetailPage() {
         {/* Meldungen */}
         {success && (
           <div className="mb-4 p-3 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded-lg text-sm">
-            Aenderungen gespeichert!
+            Änderungen gespeichert!
           </div>
         )}
         {error && (
@@ -300,7 +347,7 @@ export default function TenantDetailPage() {
               <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
                 Name
               </label>
-              <input
+              <input aria-label="Name"
                 value={tenant.name}
                 onChange={(e) =>
                   setTenant({ ...tenant, name: e.target.value })
@@ -314,7 +361,7 @@ export default function TenantDetailPage() {
               </label>
               <div className="flex items-center gap-2">
                 <span className="text-gray-400 text-sm">/</span>
-                <input
+                <input aria-label="Slug (URL-Pfad)"
                   value={tenant.slug}
                   onChange={(e) =>
                     setTenant({ ...tenant, slug: e.target.value })
@@ -359,7 +406,7 @@ export default function TenantDetailPage() {
                 Hauptfarbe
               </label>
               <div className="flex items-center gap-2">
-                <input
+                <input aria-label="Hauptfarbe (Farbwähler)"
                   type="color"
                   value={tenant.mainColor}
                   onChange={(e) =>
@@ -367,7 +414,7 @@ export default function TenantDetailPage() {
                   }
                   className="w-12 h-10 rounded cursor-pointer border border-gray-300"
                 />
-                <input
+                <input aria-label="Hauptfarbe (Hex-Code)"
                   type="text"
                   value={tenant.mainColor}
                   onChange={(e) =>
@@ -379,10 +426,10 @@ export default function TenantDetailPage() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
-                Sekundaerfarbe
+                Sekundärfarbe
               </label>
               <div className="flex items-center gap-2">
-                <input
+                <input aria-label="Sekundärfarbe (Farbwähler)"
                   type="color"
                   value={tenant.secondaryColor}
                   onChange={(e) =>
@@ -390,7 +437,7 @@ export default function TenantDetailPage() {
                   }
                   className="w-12 h-10 rounded cursor-pointer border border-gray-300"
                 />
-                <input
+                <input aria-label="Sekundärfarbe (Hex-Code)"
                   type="text"
                   value={tenant.secondaryColor}
                   onChange={(e) =>
@@ -467,7 +514,7 @@ export default function TenantDetailPage() {
               <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
                 E-Mail
               </label>
-              <input
+              <input aria-label="E-Mail"
                 type="email"
                 value={tenant.contactEmail || ""}
                 onChange={(e) =>
@@ -484,7 +531,7 @@ export default function TenantDetailPage() {
               <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
                 Telefon
               </label>
-              <input
+              <input aria-label="Telefon"
                 type="tel"
                 value={tenant.contactPhone || ""}
                 onChange={(e) =>
@@ -501,7 +548,7 @@ export default function TenantDetailPage() {
               <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
                 Webseite
               </label>
-              <input
+              <input aria-label="Webseite"
                 type="url"
                 value={tenant.website || ""}
                 onChange={(e) =>
@@ -514,11 +561,110 @@ export default function TenantDetailPage() {
           </div>
         </div>
 
-        {/* Sektion 4: Zugaenge */}
+        {/* Datenschutz (mit „Speichern“ übernommen) */}
+        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 mb-6 border border-gray-200 dark:border-gray-700" data-testid="privacy-settings">
+          <h2 className="font-semibold text-lg mb-4 text-gray-800 dark:text-gray-100">Datenschutz</h2>
+          <div className="space-y-4 text-sm text-gray-800 dark:text-gray-100">
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="w-4 h-4 mt-0.5 accent-main-color"
+                checked={tenant.healthFieldEnabled}
+                onChange={(e) => setTenant({ ...tenant, healthFieldEnabled: e.target.checked })}
+              />
+              <span>
+                Feld für Gesundheitsangaben im Kundenformular anzeigen
+                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  Speichern nur mit ausdrücklicher Einwilligung; Zeitpunkt und Textversion werden protokolliert.
+                </span>
+              </span>
+            </label>
+            <label className="block">
+              <span className="block font-medium text-gray-600 dark:text-gray-400 mb-1">
+                Löschfrist in Monaten (leer = keine automatische Löschung)
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={120}
+                value={tenant.retentionMonths ?? ""}
+                onChange={(e) =>
+                  setTenant({ ...tenant, retentionMonths: e.target.value ? parseInt(e.target.value, 10) : null })
+                }
+                className="w-32 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg"
+              />
+              <span className="block text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Kunden, deren Daten so lange nicht geändert wurden, werden endgültig gelöscht.
+              </span>
+            </label>
+            <label className="block">
+              <span className="block font-medium text-gray-600 dark:text-gray-400 mb-1">
+                Datenschutzhinweis für Kunden (öffentlich unter /{tenant.slug}/datenschutz)
+              </span>
+              <textarea
+                rows={6}
+                value={tenant.privacyNotice ?? ""}
+                onChange={(e) => setTenant({ ...tenant, privacyNotice: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Tarif & Höchstrabatte (mit "Speichern" oben) */}
+        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 mb-6 border border-gray-200 dark:border-gray-700 space-y-4 text-sm">
+          <h2 className="font-semibold text-lg text-gray-800 dark:text-gray-100">Tarif &amp; Höchstrabatte</h2>
+          <label className="block">
+            <span className="block font-medium text-gray-600 dark:text-gray-400 mb-1">Tarif</span>
+            <select
+              value={tenant.plan}
+              onChange={(e) => setTenant({ ...tenant, plan: e.target.value })}
+              className="px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg"
+            >
+              {plans.map((p) => (
+                <option key={p.key} value={p.key}>{p.label}</option>
+              ))}
+            </select>
+            {plans.find((p) => p.key === tenant.plan) && (
+              <span className="block text-xs text-gray-500 dark:text-gray-400 mt-1">{planSummary(plans.find((p) => p.key === tenant.plan)!)}</span>
+            )}
+            {tenant.isDemo && <span className="block text-xs text-blue-700 dark:text-blue-300 mt-1">Demo-Mandant: keine Tarif-Limits.</span>}
+          </label>
+          <div className="flex flex-wrap gap-4">
+            {(["maxDiscountOwner", "maxDiscountStaff"] as const).map((key) => (
+              <label key={key} className="block">
+                <span className="block font-medium text-gray-600 dark:text-gray-400 mb-1">
+                  Höchstrabatt {key === "maxDiscountOwner" ? "Inhaber" : "Mitarbeiter"} (%)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={0.5}
+                  placeholder="ohne Grenze"
+                  value={limitInput(tenant[key])}
+                  onChange={(e) => setTenant({ ...tenant, [key]: e.target.value === "" ? null : Number(e.target.value) })}
+                  className="w-36 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg"
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {/* Finanzierung (eigene Speicherung) */}
+        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 mb-6 border border-gray-200 dark:border-gray-700">
+          <h2 className="font-semibold text-lg mb-1 text-gray-800 dark:text-gray-100">Finanzierung</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+            Standard aus. Raten erscheinen nur, wenn alle Angaben vollständig sind. Eigener Speichern-Knopf.
+          </p>
+          {savedSlug && <FinancingSettings key={savedSlug} slug={savedSlug} />}
+        </div>
+
+        {/* Sektion 4: Zugänge */}
         <div className="bg-white dark:bg-gray-800 rounded-xl p-6 mb-6 border border-gray-200 dark:border-gray-700">
           <h2 className="font-semibold text-lg mb-4 text-gray-800 dark:text-gray-100">
             <Key size={18} className="inline mr-2" />
-            Zugaenge ({admins.length})
+            Zugänge ({admins.length})
           </h2>
 
           {/* Admin-Liste */}
@@ -533,12 +679,17 @@ export default function TenantDetailPage() {
                     <span className="font-medium text-gray-800 dark:text-gray-100">
                       {admin.username}
                     </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      {admin.role === "staff" ? "Mitarbeiter" : "Inhaber"}
+                      {admin.invitedAt ? " · Einladung offen" : admin.lastLoginAt ? ` · zuletzt ${new Date(admin.lastLoginAt).toLocaleDateString("de-DE")}` : ""}
+                      {admin.email && admin.email !== admin.username ? ` · ${admin.email}` : ""}
+                    </span>
                   </div>
                   <div className="flex items-center gap-2">
                     {editingPasswordId === admin.id ? (
                       <div className="flex items-center gap-2">
                         <div className="relative">
-                          <input
+                          <input aria-label="Neues Passwort"
                             type={showPassword[admin.id] ? "text" : "password"}
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
@@ -584,14 +735,14 @@ export default function TenantDetailPage() {
                           onClick={() => setEditingPasswordId(admin.id)}
                           className="px-3 py-1.5 text-sm text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded"
                         >
-                          Passwort aendern
+                          Passwort ändern
                         </button>
                         <button
                           onClick={() =>
                             deleteAdmin(admin.id, admin.username)
                           }
                           className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-                          title="Loeschen"
+                          title="Löschen"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -603,13 +754,20 @@ export default function TenantDetailPage() {
             </div>
           ) : (
             <p className="text-sm text-gray-400 mb-4">
-              Keine Zugaenge vorhanden.
+              Keine Zugänge vorhanden.
             </p>
           )}
 
-          {/* Neuen Zugang hinzufuegen */}
+          <p className="text-sm mb-3">
+            Einladen per E-Mail, Rollen und Höchstrabatt für Mitarbeiter:{" "}
+            <Link href={`/${savedSlug ?? tenant.slug}/admin/team`} className="text-emerald-700 dark:text-emerald-400 underline">
+              Team-Verwaltung des Mandanten
+            </Link>
+          </p>
+
+          {/* Neuen Zugang hinzufügen (Inhaber mit Passwort) */}
           <div className="flex items-center gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
-            <input
+            <input aria-label="Benutzername"
               placeholder="Benutzername"
               value={newAdmin.username}
               onChange={(e) =>
@@ -617,7 +775,7 @@ export default function TenantDetailPage() {
               }
               className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg text-sm"
             />
-            <input
+            <input aria-label="Passwort"
               type="password"
               placeholder="Passwort"
               value={newAdmin.password}
@@ -638,7 +796,7 @@ export default function TenantDetailPage() {
               ) : (
                 <Plus size={14} />
               )}
-              Hinzufuegen
+              Hinzufügen
             </button>
           </div>
         </div>
@@ -657,7 +815,7 @@ export default function TenantDetailPage() {
               Services verwalten
             </Link>
             <Link
-              href={`/admin/customers`}
+              href={`/${savedSlug ?? tenant.slug}/admin/customers`}
               className="flex items-center gap-2 px-4 py-2 bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 rounded-lg hover:bg-purple-100 dark:hover:bg-purple-900/30 text-sm"
             >
               <Users size={16} />
@@ -670,7 +828,7 @@ export default function TenantDetailPage() {
               className="flex items-center gap-2 px-4 py-2 bg-gray-50 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 text-sm"
             >
               <ExternalLink size={16} />
-              Preisrechner oeffnen
+              Preisrechner öffnen
             </a>
           </div>
         </div>
@@ -682,7 +840,7 @@ export default function TenantDetailPage() {
             className="flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg"
           >
             <Trash2 size={16} />
-            Mandant loeschen
+            Mandant löschen
           </button>
 
           <div className="flex items-center gap-3">

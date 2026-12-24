@@ -23,7 +23,7 @@ export default {
         "light-beige": "#F7E9D8",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
-        "main-color": "var(--tenant-main-color, #c49994)",
+        "main-color": "var(--tenant-main-color, #059669)",
         "secondary-color": "var(--tenant-secondary-color, #D4A574)",
         "corporate-rose": "var(--corporate-rose)",
         "corporate-charcoal": "var(--corporate-charcoal)",

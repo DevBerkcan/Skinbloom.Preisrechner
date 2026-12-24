@@ -42,7 +42,22 @@ const QuickNotes = ({ notes, onNotesChange }: QuickNotesProps) => {
   };
 
   return (
-    <div className="relative">
+    <div className="relative" onKeyDown={(e) => e.key === "Escape" && setIsOpen(false)}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
+        aria-haspopup="dialog"
+        className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-main-color text-main-color text-sm font-medium min-h-[44px] hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors no-print"
+      >
+        <StickyNote size={16} aria-hidden="true" />
+        Notizen
+        {notes.length > 0 && (
+          <span className="ml-1 px-1.5 rounded-full bg-main-color text-white text-xs" aria-label={`${notes.length} Notizen`}>
+            {notes.length}
+          </span>
+        )}
+      </button>
       {isOpen && (
         <div className="absolute top-full left-0 mt-2 w-80 bg-white dark:bg-gray-900 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700 z-50">
           <div className="p-3 border-b border-gray-100 dark:border-gray-700">
@@ -78,7 +93,7 @@ const QuickNotes = ({ notes, onNotesChange }: QuickNotesProps) => {
 
             {/* Eigene Notiz eingeben */}
             <div className="flex gap-2 mb-3">
-              <input
+              <input aria-label="Eigene Notiz"
                 type="text"
                 value={customNote}
                 onChange={(e) => setCustomNote(e.target.value)}

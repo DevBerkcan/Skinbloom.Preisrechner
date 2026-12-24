@@ -9,7 +9,7 @@ body {
 @layer base {
   :root {
     /* Mandantenfarben: --tenant-*-light/-dark setzt TenantThemeStyle pro Mandant. */
-    --tenant-main-color: var(--tenant-main-light, #c49994);
+    --tenant-main-color: var(--tenant-main-light, #059669);
     --tenant-secondary-color: var(--tenant-secondary-light, #D4A574);
     --background: 0 0% 100%;
     --foreground: 0 0% 3.9%;
@@ -44,7 +44,7 @@ body {
   }
   .dark {
     /* Dunkle Variante der Mandantenfarben (automatisch aufgehellt, siehe lib/color.ts). */
-    --tenant-main-color: var(--tenant-main-dark, var(--tenant-main-light, #c49994));
+    --tenant-main-color: var(--tenant-main-dark, var(--tenant-main-light, #059669));
     --tenant-secondary-color: var(--tenant-secondary-dark, var(--tenant-secondary-light, #D4A574));
     /* Native Elemente (Checkboxen, Scrollbars, Datumsfelder) dunkel darstellen. */
     color-scheme: dark;

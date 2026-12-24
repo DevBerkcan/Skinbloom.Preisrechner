@@ -8,27 +8,75 @@ datasource db {
 }
 
 model Tenant {
-  id             String              @id @default(uuid())
-  slug           String              @unique
-  name           String
-  logoUrl        String?
-  mainColor      String              @default("#059669")
-  secondaryColor String              @default("#D4A574")
-  contactEmail   String?
-  contactPhone   String?
-  website        String?
-  isActive       Boolean             @default(true)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  customers      Customer[]
-  services       TenantService[]
-  serviceTypes   TenantServiceType[]
-  admins         Admin[]
+  id                 String              @id @default(uuid())
+  slug               String              @unique
+  name               String
+  logoUrl            String?
+  mainColor          String              @default("#059669")
+  secondaryColor     String              @default("#D4A574")
+  contactEmail       String?
+  contactPhone       String?
+  website            String?
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  customers          Customer[]
+  offers             Offer[]
+  services           TenantService[]
+  serviceTypes       TenantServiceType[]
+  admins             Admin[]
+  financing          TenantFinancing?
+  /// Eigenes Feld für Gesundheitsangaben (mit Einwilligung) im Kundenformular – Standard aus
+  healthFieldEnabled Boolean             @default(false)
+  /// Datenschutzhinweis für Kunden dieses Mandanten (öffentlich unter /[slug]/datenschutz)
+  privacyNotice      String?
+  /// Löschfrist: Kunden ohne Änderung seit so vielen Monaten werden gelöscht (leer = keine automatische Löschung)
+  retentionMonths    Int?
+  /// Öffentlicher Rechner unter /p/[slug] und als Widget – Standard aus
+  publicEnabled      Boolean             @default(false)
+  /// Preisanzeige im öffentlichen Rechner: immediate (sofort), range (Spanne), afterContact (nach Kontaktangabe)
+  publicPriceMode    String              @default("immediate")
+  /// Domains, auf denen das Widget eingebettet werden darf (z. B. https://www.example.de)
+  embedOrigins       String[]            @default([])
+  /// Gültigkeit neuer Angebote in Tagen
+  offerValidityDays  Int                 @default(30)
+  /// Webhook für Buchungssysteme o. Ä. (nur https). Signiert mit webhookSecret.
+  webhookUrl         String?
+  webhookSecret      String?
+  leads              Lead[]
+  webhookDeliveries  WebhookDelivery[]
+  conditions         ServiceCondition[]
+  /// Branche (Vorlage beim Anlegen): beauty, auto, cleaning, moving, painting, custom
+  industry           String              @default("beauty")
+  /// Begriffe der Oberfläche (siehe src/lib/terms.ts); leer = Standardbegriffe Beauty
+  terms              Json?
+  /// Auswahl-Dimension, z. B. Geschlecht, Fahrzeugklasse, Objektart. Leer = keine Dimension.
+  dimensionLabel     String?             @default("Geschlecht")
+  /// Werte der Dimension; Leistungen speichern ihren Wert in TenantService.gender
+  dimensionOptions   String[]            @default(["Frau", "Mann"])
+  /// Staffelgrenzen: ab so vielen Staffel-Leistungen gilt Stufe 1 bzw. 2
+  tier3At            Int                 @default(3)
+  tier5At            Int                 @default(5)
+  /// Papierkorb: gelöscht am … (Mandant ist dann gesperrt); endgültig gelöscht ab purgeAfter
+  deletedAt          DateTime?
+  purgeAfter         DateTime?
+  /// isActive vor dem Löschen (für Wiederherstellen)
+  activeBeforeDelete Boolean?
+  /// Demo-Mandant einer Branche (zurücksetzbar, zählt nicht in Kennzahlen-Summen)
+  isDemo             Boolean             @default(false)
+  /// Tarif (Schlüssel aus src/config/plans.ts)
+  plan               String              @default("standard")
+  /// Einrichtungsassistent abgeschlossen; leer = Assistent wird angeboten
+  setupCompletedAt   DateTime?
+  /// Höchstrabatt in Prozent je Rolle; leer = bis 100 %
+  maxDiscountStaff   Float?
+  maxDiscountOwner   Float?
 }
 
 model TenantService {
   id            String            @id @default(cuid())
   tenantId      String
+  /// Wert der Mandanten-Dimension (z. B. "Frau", "SUV"); "" wenn der Mandant keine Dimension hat
   gender        String
   name          String
   priceArea5    Float?
@@ -41,8 +89,66 @@ model TenantService {
   serviceTypeId String
   serviceType   TenantServiceType @relation(fields: [serviceTypeId], references: [id], onDelete: Cascade)
   tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Paket: fester Preis (priceSingle), zählt nicht für die Staffel
+  isPackage     Boolean           @default(false)
+  /// Anzahl Sitzungen je enthaltener Leistung (z. B. 3er-Paket = 3)
+  sessions      Int               @default(1)
+  /// Bei Paketen: enthaltene Einzelleistungen
+  packageItems  PackageItem[]     @relation("PackageItems")
+  /// Bei Einzelleistungen: Pakete, in denen sie enthalten ist
+  includedIn    PackageItem[]     @relation("IncludedService")
+  /// Preisart: tiered (Staffel, Standard), fixed (Festpreis), quantity (Menge × Einheit), surcharge (Zuschlag)
+  priceType         String        @default("tiered")
+  /// Einheit bei Menge × Einheit, z. B. m², Std., Stück, km
+  unit              String?
+  quantityMin       Float?
+  quantityMax       Float?
+  quantityStep      Float?
+  /// Zuschlag in Prozent der übrigen einmaligen Leistungen; leer = fester Zuschlag (priceSingle)
+  surchargePercent  Float?
+  /// Mindestpreis der Zeile
+  minPrice          Float?
+  /// Wiederkehrend: week, month, quarter, year; leer = einmalig
+  recurringInterval String?
+  /// Preis gilt "ab" (Preisspanne nach oben offen)
+  priceFrom         Boolean       @default(false)
+  /// Beispielpreis aus einer Branchenvorlage – noch nicht vom Betrieb geprüft
+  isExample         Boolean       @default(false)
+  conditions        ServiceCondition[] @relation("ConditionSource")
+  conditionTargets  ServiceCondition[] @relation("ConditionTarget")
 
   @@index([tenantId, gender, serviceTypeId])
+}
+
+model PackageItem {
+  packageId String
+  serviceId String
+  package   TenantService @relation("PackageItems", fields: [packageId], references: [id], onDelete: Cascade)
+  service   TenantService @relation("IncludedService", fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, serviceId])
+  @@index([serviceId])
+}
+
+/// Ratenfinanzierung je Mandant. Standard aus; Raten erscheinen nur bei vollständiger Konfiguration.
+model TenantFinancing {
+  tenantId        String   @id
+  enabled         Boolean  @default(false)
+  provider        String?
+  url             String?
+  /// Mindestbetrag in Cent
+  minAmountCents  Int?
+  /// angebotene Laufzeiten in Monaten
+  termsMonths     Int[]    @default([])
+  /// gebundener Sollzins p. a. in Basispunkten (990 = 9,90 %)
+  nominalRateBp   Int?
+  /// effektiver Jahreszins in Basispunkten
+  effectiveRateBp Int?
+  /// Pflichtangaben / Rechtstext (kommt nach anwaltlicher Prüfung vom Betreiber)
+  legalText       String?
+  updatedAt       DateTime @updatedAt
+  updatedById     String?
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
 model TenantServiceType {
@@ -60,29 +166,204 @@ model TenantServiceType {
 }
 
 model Admin {
-  id       String   @id @default(uuid())
-  username String
-  password String
-  updateAt DateTime @updatedAt
+  id           String    @id @default(uuid())
+  username     String
+  password     String
+  updateAt     DateTime  @updatedAt
   // Schutz vor Passwort-Raten: Fehlversuche in Folge und Sperre bis zu diesem Zeitpunkt
   failedLogins Int       @default(0)
   lockedUntil  DateTime?
-  tenantId String?
-  tenant   Tenant?  @relation(fields: [tenantId], references: [id])
+  tenantId     String?
+  tenant       Tenant?   @relation(fields: [tenantId], references: [id])
+  /// owner (Inhaber) oder staff (Mitarbeiter); ohne Mandant = Superadmin
+  role           String      @default("owner")
+  /// Für Einladung und Passwort-Reset
+  email          String?     @unique
+  /// Eingeladen, Passwort noch nicht gesetzt
+  invitedAt      DateTime?
+  lastLoginAt    DateTime?
+  /// Wird erhöht, wenn alle Sitzungen ungültig werden sollen (Passwort, Rolle, 2FA)
+  sessionVersion Int         @default(0)
+  /// TOTP-Geheimnis (verschlüsselt); aktiv erst mit totpEnabledAt
+  totpSecret     String?
+  totpEnabledAt  DateTime?
+  /// Letzter verwendeter Zeitschritt (gegen Wiederverwendung eines Codes)
+  totpLastStep   Int?
+  /// SHA-256 der noch unbenutzten Wiederherstellungscodes
+  recoveryCodes  String[]    @default([])
+  tokens         AuthToken[]
+}
+
+/// Einmal-Links für Einladung (invite) und Passwort-Reset (reset). Gespeichert wird nur der Hash.
+model AuthToken {
+  id        String    @id @default(cuid())
+  adminId   String
+  admin     Admin     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  kind      String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([adminId])
 }
 
 model Customer {
-  id            String   @id @default(uuid())
-  firstName     String
-  lastName      String
-  email         String?
-  phone         String?
-  gender        String   @default("Frau")
-  notes         String?
-  selectedAreas Json?
-  totalPrice    Float?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  tenantId      String?
-  tenant        Tenant?  @relation(fields: [tenantId], references: [id])
+  id                   String    @id @default(uuid())
+  firstName            String
+  lastName             String
+  email                String?
+  phone                String?
+  gender               String    @default("Frau")
+  notes                String?
+  selectedAreas        Json?
+  totalPrice           Float?
+  /// Rabatt in Prozent (0–100), mit dem das Angebot berechnet wurde
+  discountPercent      Float?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  tenantId             String?
+  tenant               Tenant?   @relation(fields: [tenantId], references: [id])
+  /// Gesundheitsangaben (Art. 9 DSGVO) – nur mit ausdrücklicher Einwilligung
+  healthInfo           String?
+  healthConsentAt      DateTime?
+  healthConsentVersion String?
+  healthConsentAdminId String?
+  offers               Offer[]
+}
+
+/// Zugriffsprotokoll für Kundendaten. Enthält bewusst keine Kundendaten selbst.
+model AuditLog {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now())
+  tenantId   String?
+  adminId    String?
+  /// z. B. customer.view, customer.list, customer.create, customer.update, customer.delete, customer.export, customer.purge
+  action     String
+  customerId String?
+  details    Json?
+
+  @@index([tenantId, createdAt])
+  @@index([customerId])
+}
+
+/// Öffentliche Rechtstexte der Plattform (Impressum, Datenschutz), vom Superadmin gepflegt
+model LegalPage {
+  key         String   @id
+  content     String
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+}
+
+/// Gespeichertes Angebot. Preise, Bezeichnungen und Rechenregeln sind eingefroren:
+/// spätere Preisänderungen verändern alte Angebote nicht. Beträge in Cent.
+model Offer {
+  id               String    @id @default(uuid())
+  tenantId         String
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Wird der Kunde gelöscht (auch durch die Aufbewahrungsfrist), verschwinden seine Angebote mit.
+  customerId       String?
+  customer         Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  gender           String?
+  /// Eingefrorene Rechenregeln (QuoteRules)
+  rules            Json
+  /// Eingefrorene Zeilen (QuoteLine[]): Name, Kategorie, Stufe, Einzel- und berechneter Preis
+  lines            Json
+  singleTotalCents Int
+  subtotalCents    Int
+  discountBp       Int
+  discountCents    Int
+  totalCents       Int
+  currency         String    @default("EUR")
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  sentAt           DateTime?
+  /// Angebot aus einer Online-Anfrage
+  leadId           String?
+  lead             Lead?     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  /// Ende der Gültigkeit (Annahme danach nicht mehr möglich)
+  validUntil       DateTime?
+  /// SHA-256 des Annahme-Links; der Link selbst wird nur per E-Mail verschickt
+  acceptTokenHash  String?   @unique
+  acceptedAt       DateTime?
+  /// Eingefrorene wiederkehrende Summen je Intervall (RecurringTotal[]); leer = keine
+  recurring        Json?
+  /// Mindestens eine Zeile ist ein "ab"-Preis
+  priceFrom        Boolean   @default(false)
+
+  @@index([tenantId, createdAt])
+  @@index([customerId])
+  @@index([leadId])
+}
+
+/// Anfrage aus dem öffentlichen Rechner. Status: new, contacted, appointment, won, lost
+model Lead {
+  id              String    @id @default(uuid())
+  tenantId        String
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  status          String    @default("new")
+  /// inquiry (Anfrage) oder appointment (Terminwunsch)
+  kind            String    @default("inquiry")
+  name            String
+  email           String
+  phone           String?
+  message         String?
+  preferredDate   DateTime? @db.Date
+  /// morning, afternoon, evening oder leer
+  preferredTime   String?
+  gender          String?
+  /// page (/p/[slug]) oder widget
+  source          String    @default("page")
+  consentAt       DateTime
+  consentVersion  String?
+  internalNote    String?
+  statusChangedAt DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  offers          Offer[]
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+}
+
+/// Zähler für Rate-Limits (fester Zeitfenster-Zähler). Schlüssel enthalten keine Klartext-IPs.
+model RateLimit {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+
+  @@index([windowStart])
+}
+
+/// Protokoll der Webhook-Zustellungen (ohne Inhalte)
+model WebhookDelivery {
+  id         String   @id @default(cuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event      String
+  ok         Boolean
+  statusCode Int?
+  error      String?
+  durationMs Int
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+}
+
+/// Bedingung zwischen zwei Leistungen desselben Mandanten:
+/// requires (Leistung erfordert Ziel), excludes (schließen sich aus), showIf (nur sichtbar, wenn Ziel gewählt)
+model ServiceCondition {
+  id        String        @id @default(cuid())
+  tenantId  String
+  tenant    Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  kind      String
+  serviceId String
+  service   TenantService @relation("ConditionSource", fields: [serviceId], references: [id], onDelete: Cascade)
+  targetId  String
+  target    TenantService @relation("ConditionTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+
+  @@unique([serviceId, kind, targetId])
+  @@index([tenantId])
+  @@index([targetId])
 }

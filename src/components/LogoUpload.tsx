@@ -109,6 +109,7 @@ export function LogoUpload({
         </div>
       </div>
       <input
+        aria-label="Logo-Datei auswählen"
         ref={inputRef}
         type="file"
         accept="image/png,image/jpeg,image/svg+xml,image/webp"

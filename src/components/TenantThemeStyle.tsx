@@ -15,7 +15,7 @@ export function TenantThemeStyle({
   secondaryColor: string;
 }) {
   // Nur echte Hex-Farben übernehmen, damit nichts in das CSS eingeschleust werden kann.
-  const main = isHexColor(mainColor) ? mainColor : "#c49994";
+  const main = isHexColor(mainColor) ? mainColor : "#059669";
   const secondary = isHexColor(secondaryColor) ? secondaryColor : "#D4A574";
 
   const css = `:root{--tenant-main-light:${main};--tenant-main-dark:${darkModeVariant(main)};--tenant-secondary-light:${secondary};--tenant-secondary-dark:${darkModeVariant(secondary)};}`;

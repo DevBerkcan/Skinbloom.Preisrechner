@@ -1,64 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Resend } from "resend";
 import type { Tenant } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireAuth, requireTenantAccess } from "@/lib/authz";
+import { offerMail } from "@/lib/leadMail";
+import { mailConfigured, sendMail } from "@/lib/mail";
+import { isExpired, newAcceptToken, publicBaseUrl } from "@/lib/offers";
+import { audit } from "@/lib/privacy";
+
+const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
 /**
- * Absenderadresse muss bei Resend verifiziert sein. Pro Mandant ändern sich
- * nur Anzeigename und Antwortadresse (Reply-To = Kontakt-E-Mail des Mandanten).
+ * Versendet ein gespeichertes Angebot (Beratung oder Online-Anfrage) als PDF mit Annahme-Link.
+ * Empfänger und Betrag kommen aus der Datenbank, nie aus dem Formular.
  */
-const FROM_ADDRESS = process.env.EMAIL_FROM_ADDRESS || "info@skinbloom.de";
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-
-/** Anzeigename ohne Zeichen, die den From-Header kaputt machen würden. */
-const displayName = (value: string) => value.replace(/[<>"\r\n]/g, "").trim();
-
-function buildHtml(tenant: Tenant | null, customerName: string): string {
-  const name = escapeHtml(tenant?.name || "Ihr Team");
-  const color = /^#[0-9a-f]{6}$/i.test(tenant?.mainColor ?? "") ? tenant!.mainColor : "#c49994";
-  const contact = [
-    tenant?.contactPhone && `Telefon: ${escapeHtml(tenant.contactPhone)}`,
-    tenant?.contactEmail && `E-Mail: ${escapeHtml(tenant.contactEmail)}`,
-    tenant?.website && escapeHtml(tenant.website),
-  ]
-    .filter(Boolean)
-    .join("<br>");
-
-  return `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
-      <h2 style="color: ${color};">Ihr persönliches Angebot</h2>
-      <p>Hallo ${escapeHtml(customerName)},</p>
-      <p>vielen Dank für Ihr Interesse an unseren Behandlungen!</p>
-      <p>Im Anhang finden Sie Ihren individuellen Kostenvoranschlag.</p>
-      <p>Bei Fragen stehen wir Ihnen gerne zur Verfügung.</p>
-      <br>
-      <p>Mit freundlichen Grüßen<br>Ihr ${name} Team</p>
-      <hr style="border: none; border-top: 1px solid #ddd; margin: 20px 0;">
-      <p style="font-size: 12px; color: #888;">${name}${contact ? "<br>" + contact : ""}</p>
-    </div>
-  `;
-}
-
 export async function POST(request: NextRequest) {
-  if (!process.env.RESEND_API_KEY) {
-    return NextResponse.json(
-      { error: "E-Mail-Service nicht konfiguriert. Bitte RESEND_API_KEY setzen." },
-      { status: 500 }
-    );
-  }
+  // Erst anmelden, dann alles andere – sonst verrät die Route Interna an Fremde.
+  const authGuard = await requireAuth();
+  if (!authGuard.ok) return authGuard.response;
 
   try {
     const formData = await request.formData();
-    const email = formData.get("email");
-    const customerName = formData.get("customerName");
+    const offerId = formData.get("offerId");
     const pdfBlob = formData.get("pdf");
     const tenantSlug = formData.get("tenantSlug");
 
@@ -68,53 +30,65 @@ export async function POST(request: NextRequest) {
       const guard = await requireTenantAccess(tenantSlug);
       if (!guard.ok) return guard.response;
       tenant = guard.value.tenant;
-    } else {
-      const guard = await requireAuth();
-      if (!guard.ok) return guard.response;
-      if (guard.value.tenantId) {
-        tenant = await prisma.tenant.findUnique({ where: { id: guard.value.tenantId } });
-      }
+    } else if (authGuard.value.tenantId) {
+      tenant = await prisma.tenant.findUnique({ where: { id: authGuard.value.tenantId } });
     }
 
-    if (typeof email !== "string" || !email || typeof customerName !== "string" || !customerName || !(pdfBlob instanceof Blob)) {
-      return NextResponse.json(
-        { error: "E-Mail, Kundenname und PDF sind erforderlich" },
-        { status: 400 }
-      );
+    if (!tenant) return NextResponse.json({ error: "Mandant fehlt (tenantSlug)" }, { status: 400 });
+    if (typeof offerId !== "string" || !offerId || !(pdfBlob instanceof Blob)) {
+      return NextResponse.json({ error: "Angebot und PDF sind erforderlich" }, { status: 400 });
+    }
+    if (pdfBlob.size > MAX_PDF_BYTES) return NextResponse.json({ error: "PDF ist zu groß" }, { status: 413 });
+
+    const offer = await prisma.offer.findFirst({
+      where: { id: offerId, tenantId: tenant.id },
+      include: {
+        customer: { select: { email: true, firstName: true, lastName: true } },
+        lead: { select: { email: true, name: true } },
+      },
+    });
+    if (!offer) return NextResponse.json({ error: "Angebot nicht gefunden" }, { status: 404 });
+    const email = offer.customer ? offer.customer.email : offer.lead?.email;
+    if (!email) return NextResponse.json({ error: "Für diesen Kunden ist keine E-Mail-Adresse hinterlegt" }, { status: 400 });
+    if (offer.acceptedAt) return NextResponse.json({ error: "Dieses Angebot wurde bereits angenommen" }, { status: 409 });
+    if (isExpired(offer)) {
+      return NextResponse.json({ error: "Dieses Angebot ist abgelaufen. Bitte ein neues Angebot erstellen." }, { status: 409 });
+    }
+    const recipientName = offer.customer ? `${offer.customer.firstName} ${offer.customer.lastName}`.trim() : offer.lead!.name;
+
+    if (!mailConfigured()) {
+      return NextResponse.json({ error: "E-Mail-Service nicht konfiguriert. Bitte RESEND_API_KEY setzen." }, { status: 500 });
     }
 
-    const pdfBuffer = Buffer.from(await pdfBlob.arrayBuffer());
-    const senderName = displayName(tenant?.name || "Gentle Calc");
-
-    const resend = new Resend(process.env.RESEND_API_KEY);
-    const { data, error } = await resend.emails.send({
-      from: `${senderName} <${FROM_ADDRESS}>`,
+    // Jeder Versand erzeugt einen neuen Annahme-Link; ältere Links werden damit ungültig.
+    const { token, hash } = newAcceptToken();
+    const acceptUrl = `${publicBaseUrl(request.nextUrl.origin)}/a/${token}`;
+    const mail = offerMail(tenant, recipientName, offer, acceptUrl);
+    const sent = await sendMail({
+      fromName: tenant.name || "Gentle Calc",
       to: email,
-      replyTo: tenant?.contactEmail || undefined,
-      subject: `Ihr Kostenvoranschlag – ${senderName}`,
-      html: buildHtml(tenant, customerName),
+      replyTo: tenant.contactEmail,
+      ...mail,
       attachments: [
         {
-          filename: `Angebot_${customerName.replace(/[^\p{L}\p{N}]+/gu, "_")}.pdf`,
-          content: pdfBuffer,
+          filename: `Angebot_${recipientName.replace(/[^\p{L}\p{N}]+/gu, "_")}.pdf`,
+          content: Buffer.from(await pdfBlob.arrayBuffer()),
         },
       ],
     });
+    if (!sent.ok) return NextResponse.json({ error: sent.error }, { status: 500 });
 
-    if (error) {
-      console.error("Resend error:", error);
-      return NextResponse.json(
-        { error: "Fehler beim Senden der E-Mail" },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({ success: true, id: data?.id });
+    await prisma.offer.update({ where: { id: offer.id }, data: { sentAt: new Date(), acceptTokenHash: hash } });
+    await audit({
+      action: "offer.sent",
+      tenantId: tenant.id,
+      adminId: authGuard.value.adminId,
+      customerId: offer.customerId,
+      details: { offerId: offer.id, leadId: offer.leadId },
+    });
+    return NextResponse.json({ success: true, id: sent.id });
   } catch (error) {
     console.error("Email send error:", error);
-    return NextResponse.json(
-      { error: "Fehler beim Senden der E-Mail" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Fehler beim Senden der E-Mail" }, { status: 500 });
   }
 }

@@ -1,4 +1,9 @@
 import jsPDF from "jspdf";
+import { formatEuro } from "./format";
+import { FinancingConfig, financingOffer, financingTermsLine, formatCents } from "./financing";
+import { INTERVAL_NOUN } from "./lineText";
+import type { Interval } from "./quote";
+import { DEFAULT_VOCABULARY, type Vocabulary } from "./terms";
 
 export interface TenantPDFConfig {
   name?: string;
@@ -7,24 +12,45 @@ export interface TenantPDFConfig {
   contactEmail?: string | null;
   contactPhone?: string | null;
   website?: string | null;
+  financing?: FinancingConfig | null;
+  /** Begriffe und Dimension des Mandanten (Tabellenkopf, "Geschlecht: …") */
+  vocabulary?: Vocabulary;
 }
 
-interface PDFData {
+export interface PDFLine {
+  name: string;
+  price: number;
+  /** z. B. "12 m² × 5,00 €" */
+  detail?: string;
+  interval?: Interval;
+  priceFrom?: boolean;
+}
+
+export interface PDFData {
   customerName: string;
   customerEmail?: string;
   customerPhone?: string;
+  /** Wert der Dimension (z. B. "Frau", "SUV"); leer = nicht drucken */
   gender: string;
-  selectedAreas: { name: string; price: number }[];
+  selectedAreas: PDFLine[];
+  /** Wiederkehrende Summen (z. B. monatlich) */
+  recurring?: { label: string; subtotal: number; discount: number; total: number }[];
+  /** Gesamtbetrag ist ein "ab"-Betrag */
+  priceFrom?: boolean;
   subtotal: number;
   discountPercent: number;
+  /** Rabattbetrag in Euro, wie vom Rechenkern berechnet (sonst aus Prozent abgeleitet) */
+  discountAmount?: number;
   total: number;
   date: Date;
+  /** Gültig bis (aus dem gespeicherten Angebot) */
+  validUntil?: Date | null;
   tenant?: TenantPDFConfig;
 }
 
 type RGB = [number, number, number];
 
-const DEFAULT_COLOR: RGB = [196, 153, 148];
+const DEFAULT_COLOR: RGB = [5, 150, 105]; // #059669, neutraler Standard
 const TEXT_COLOR: RGB = [51, 51, 51];
 const MUTED_COLOR: RGB = [128, 128, 128];
 const MARGIN = 20;
@@ -36,8 +62,7 @@ function hexToRgb(hex: string): RGB {
     : DEFAULT_COLOR;
 }
 
-const euro = (value: number) =>
-  value.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const euro = formatEuro;
 
 /**
  * Lädt das Logo (URL oder data:-URL, auch SVG) und wandelt es für jsPDF in PNG um.
@@ -133,13 +158,19 @@ export async function generateQuotePDF(data: PDFData): Promise<Blob> {
   doc.setFontSize(10);
   doc.setTextColor(...TEXT_COLOR);
   doc.text(`Datum: ${data.date.toLocaleDateString("de-DE")}`, right, yPos, { align: "right" });
+  if (data.validUntil) {
+    doc.text(`Gültig bis: ${data.validUntil.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" })}`, right, yPos + 5, { align: "right" });
+  }
 
   // ---- Kunde ----
   yPos += 12;
   doc.setFontSize(11);
   doc.text(`Kunde: ${data.customerName}`, MARGIN, yPos);
-  yPos += 6;
-  doc.text(`Geschlecht: ${data.gender}`, MARGIN, yPos);
+  const vocab = data.tenant?.vocabulary ?? DEFAULT_VOCABULARY;
+  if (vocab.dimension && data.gender) {
+    yPos += 6;
+    doc.text(`${vocab.dimension.label}: ${data.gender}`, MARGIN, yPos);
+  }
   if (data.customerEmail) {
     yPos += 6;
     doc.text(`E-Mail: ${data.customerEmail}`, MARGIN, yPos);
@@ -158,7 +189,7 @@ export async function generateQuotePDF(data: PDFData): Promise<Blob> {
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
-    doc.text("Behandlung", MARGIN + 5, yPos + 5.5);
+    doc.text(vocab.terms.item, MARGIN + 5, yPos + 5.5);
     doc.text("Preis", right - 5, yPos + 5.5, { align: "right" });
     doc.setFont("helvetica", "normal");
     doc.setTextColor(...TEXT_COLOR);
@@ -173,11 +204,20 @@ export async function generateQuotePDF(data: PDFData): Promise<Blob> {
       drawTableHeader();
     }
     const bg = index % 2 === 0 ? 245 : 255;
+    const height = area.detail ? 12 : 8;
     doc.setFillColor(bg, bg, bg);
-    doc.rect(MARGIN, yPos - 4, pageWidth - 2 * MARGIN, 8, "F");
+    doc.rect(MARGIN, yPos - 4, pageWidth - 2 * MARGIN, height, "F");
     doc.text(area.name, MARGIN + 5, yPos + 1);
-    doc.text(euro(area.price), right - 5, yPos + 1, { align: "right" });
-    yPos += 8;
+    const price = `${area.priceFrom ? "ab " : ""}${euro(area.price)}${area.interval ? ` / ${INTERVAL_NOUN[area.interval]}` : ""}`;
+    doc.text(price, right - 5, yPos + 1, { align: "right" });
+    if (area.detail) {
+      doc.setFontSize(8);
+      doc.setTextColor(...MUTED_COLOR);
+      doc.text(area.detail, MARGIN + 5, yPos + 5.5);
+      doc.setFontSize(10);
+      doc.setTextColor(...TEXT_COLOR);
+    }
+    yPos += height;
   });
 
   // ---- Summen ----
@@ -196,8 +236,8 @@ export async function generateQuotePDF(data: PDFData): Promise<Blob> {
   if (data.discountPercent > 0) {
     yPos += 7;
     doc.setTextColor(220, 53, 69);
-    doc.text(`Rabatt (${data.discountPercent} %):`, 110, yPos);
-    doc.text(`-${euro((data.subtotal * data.discountPercent) / 100)}`, right - 5, yPos, {
+    doc.text(`Rabatt (${String(data.discountPercent).replace(".", ",")} %):`, 110, yPos);
+    doc.text(`-${euro(data.discountAmount ?? (data.subtotal * data.discountPercent) / 100)}`, right - 5, yPos, {
       align: "right",
     });
   }
@@ -206,19 +246,66 @@ export async function generateQuotePDF(data: PDFData): Promise<Blob> {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(14);
   doc.setTextColor(...mainColor);
-  doc.text("Gesamtbetrag:", 110, yPos);
-  doc.text(euro(data.total), right - 5, yPos, { align: "right" });
+  const recurring = data.recurring ?? [];
+  doc.text(recurring.length > 0 ? "Einmalig:" : "Gesamtbetrag:", 110, yPos);
+  doc.text(`${data.priceFrom ? "ab " : ""}${euro(data.total)}`, right - 5, yPos, { align: "right" });
   doc.setFont("helvetica", "normal");
-
-  // ---- Finanzierung ----
-  yPos += 18;
-  doc.setFontSize(11);
+  for (const r of recurring) {
+    yPos += 8;
+    doc.setFontSize(12);
+    doc.setTextColor(...mainColor);
+    doc.text(`Zzgl. ${r.label}:`, 110, yPos);
+    doc.text(`${data.priceFrom ? "ab " : ""}${euro(r.total)}`, right - 5, yPos, { align: "right" });
+    if (r.discount > 0) {
+      yPos += 5;
+      doc.setFontSize(8);
+      doc.setTextColor(...MUTED_COLOR);
+      doc.text(`(${euro(r.subtotal)} abzüglich ${euro(r.discount)} Rabatt)`, right - 5, yPos, { align: "right" });
+    }
+  }
+  if (data.priceFrom) {
+    yPos += 7;
+    doc.setFontSize(8);
+    doc.setTextColor(...MUTED_COLOR);
+    doc.text("„ab“-Preise: Der endgültige Preis hängt vom tatsächlichen Aufwand ab.", MARGIN, yPos);
+  }
+  doc.setFontSize(10);
   doc.setTextColor(...TEXT_COLOR);
-  doc.text("Finanzierungsoptionen:", MARGIN, yPos);
-  doc.setFontSize(9);
-  for (const months of [6, 12, 24]) {
-    yPos += 5.5;
-    doc.text(`${months} Monate: ${euro(data.total / months)} / Monat`, MARGIN + 5, yPos);
+
+  // ---- Finanzierung (nur bei vollständiger Konfiguration des Mandanten) ----
+  const financing = data.tenant?.financing;
+  const offer = financing ? financingOffer(data.total, financing) : null;
+  if (financing && offer?.kind === "examples") {
+    const textWidth = pageWidth - 2 * MARGIN;
+    const ensureSpace = (needed: number) => {
+      if (yPos + needed > pageHeight - 25) {
+        doc.addPage();
+        yPos = MARGIN;
+      }
+    };
+    yPos += 18;
+    ensureSpace(12 + offer.examples.length * 5.5);
+    doc.setFontSize(11);
+    doc.setTextColor(...TEXT_COLOR);
+    doc.text(`Finanzierung über ${financing.provider} – Beispielrechnung:`, MARGIN, yPos);
+    doc.setFontSize(9);
+    for (const e of offer.examples) {
+      yPos += 5.5;
+      doc.text(
+        `${e.months} Monate: ${formatCents(e.monthlyCents)} / Monat, Gesamtbetrag ${formatCents(e.totalCents)}`,
+        MARGIN + 5,
+        yPos
+      );
+    }
+    doc.setFontSize(8);
+    doc.setTextColor(...MUTED_COLOR);
+    for (const text of [financingTermsLine(financing, offer.amountCents), financing.legalText]) {
+      const lines: string[] = doc.splitTextToSize(text, textWidth);
+      yPos += 6;
+      ensureSpace(lines.length * 3.6);
+      doc.text(lines, MARGIN, yPos);
+      yPos += (lines.length - 1) * 3.6;
+    }
   }
 
   // ---- Fußzeile auf jeder Seite ----
@@ -229,7 +316,9 @@ export async function generateQuotePDF(data: PDFData): Promise<Blob> {
     doc.setFontSize(8);
     doc.setTextColor(...MUTED_COLOR);
     doc.text(
-      "Dieses Angebot ist unverbindlich. Gültigkeitsdauer: 30 Tage.",
+      data.validUntil
+        ? `Dieses Angebot ist unverbindlich und gültig bis ${data.validUntil.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" })}.`
+        : "Dieses Angebot ist unverbindlich. Gültigkeitsdauer: 30 Tage.",
       pageWidth / 2,
       pageHeight - 17,
       { align: "center" }

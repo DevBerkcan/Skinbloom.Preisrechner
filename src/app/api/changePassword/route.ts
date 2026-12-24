@@ -10,7 +10,7 @@ import {
 
 // Ändert das Passwort des angemeldeten Admins.
 export async function POST(req: Request) {
-  const guard = await requireAuth();
+  const guard = await requireAuth({ allowTwoFactorPending: true });
   if (!guard.ok) return guard.response;
 
   try {
