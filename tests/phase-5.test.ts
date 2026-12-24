@@ -86,11 +86,11 @@ describe("TOTP (RFC 6238)", () => {
 });
 
 describe("Tarife als Konfiguration", () => {
-  it("ohne PLANS_JSON nur 'standard' ohne Preis und ohne Limits (ENTSCHEIDUNG offen)", () => {
+  it("ohne PLANS_JSON nur 'standard' = Gentle Calc, 29 €/Monat, ohne Limits", () => {
     expect(loadPlans(undefined)).toEqual(DEFAULT_PLANS);
     expect(DEFAULT_PLANS.standard).toEqual({
-      label: "Standard",
-      monthlyPriceCents: null,
+      label: "Gentle Calc",
+      monthlyPriceCents: 2900,
       limits: { services: null, team: null, publicCalculator: true, webhook: true },
     });
   });
