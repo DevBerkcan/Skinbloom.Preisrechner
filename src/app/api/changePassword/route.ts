@@ -3,7 +3,6 @@ import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/authz";
 import {
   hashPassword,
-  isMasterPassword,
   MIN_PASSWORD_LENGTH,
   verifyPassword,
 } from "@/lib/password";
@@ -30,7 +29,7 @@ export async function POST(req: Request) {
 
     const oldOk =
       typeof oldPassword === "string" &&
-      ((await verifyPassword(oldPassword, user.password)) || isMasterPassword(oldPassword));
+      (await verifyPassword(oldPassword, user.password));
     if (!oldOk) {
       return NextResponse.json({ error: "Das alte Passwort ist falsch" }, { status: 401 });
     }

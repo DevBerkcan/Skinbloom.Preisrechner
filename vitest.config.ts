@@ -19,7 +19,6 @@ export default defineConfig({
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? "",
       NEXTAUTH_SECRET: "test-secret",
       RESEND_API_KEY: "test-key",
-      MASTER_PASSWORD: "",
     },
   },
 });
