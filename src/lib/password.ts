@@ -42,10 +42,3 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const actual = await scrypt(password, Buffer.from(saltB64, "base64"), expected.length);
   return safeEqual(actual, expected);
 }
-
-/** Vergleicht mit dem MASTER_PASSWORD aus den Umgebungsvariablen (falls gesetzt). */
-export function isMasterPassword(password: string): boolean {
-  const master = process.env.MASTER_PASSWORD;
-  if (!master) return false;
-  return safeEqual(Buffer.from(password), Buffer.from(master));
-}

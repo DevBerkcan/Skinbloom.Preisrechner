@@ -53,6 +53,7 @@ import * as demos from "@/app/api/platform/demos/route";
 import * as platformMetrics from "@/app/api/platform/metrics/route";
 import * as plansRoute from "@/app/api/platform/plans/route";
 import * as cron from "@/app/api/cron/retention/route";
+import * as changePassword from "@/app/api/changePassword/route";
 import OwnerOnlyLayout from "@/app/[slug]/admin/services/layout";
 import SuperAdminLayout from "@/app/admin/layout";
 import { findPublicTenant } from "@/lib/publicCalc";
@@ -268,6 +269,21 @@ describe("Team-Regeln", () => {
     const res = await json(await team.POST(req("/", { method: "POST", json: { email: "zwei@example.de", role: "staff" } }), slugParams("beta")));
     expect(res).toEqual({ status: 403, body: { error: "Ihr Tarif erlaubt höchstens 1 Zugänge." } });
     await prisma.tenant.update({ where: { id: f.b.tenant.id }, data: { plan: "standard" } });
+  });
+});
+
+describe("Kein Master-Passwort", () => {
+  it("ein gesetztes MASTER_PASSWORD öffnet weder Login noch Passwortänderung", async () => {
+    process.env.MASTER_PASSWORD = "generalschluessel-1";
+    try {
+      await expect(authorize({ username: "admin-alpha", password: "generalschluessel-1" }, {})).resolves.toBeNull();
+      const res = await changePassword.POST(req("/", { method: "POST", json: { oldPassword: "generalschluessel-1", newPassword: "uebernommen-1" } }));
+      expect(res.status).toBe(401);
+      await expect(authorize({ username: "admin-alpha", password: PASSWORD }, {})).resolves.toMatchObject({ id: f.a.admin.id });
+    } finally {
+      delete process.env.MASTER_PASSWORD;
+      await prisma.admin.update({ where: { id: f.a.admin.id }, data: { failedLogins: 0, lockedUntil: null } });
+    }
   });
 });
 

@@ -1,7 +1,7 @@
 import { AuthOptions, User } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import prisma from "./prisma";
-import { hashPassword, isHashed, isMasterPassword, verifyPassword } from "./password";
+import { hashPassword, isHashed, verifyPassword } from "./password";
 import { decryptSecret, consumeRecoveryCode, verifyTotp } from "./totp";
 
 const MAX_FAILED_LOGINS = 5;
@@ -60,7 +60,7 @@ export const authOptions: AuthOptions = {
           };
 
           const validOwnPassword = await verifyPassword(credentials.password, user.password);
-          if (!validOwnPassword && !isMasterPassword(credentials.password)) {
+          if (!validOwnPassword) {
             await registerFailure();
             return null;
           }
@@ -69,7 +69,7 @@ export const authOptions: AuthOptions = {
           // nicht erfahren, welche Zugänge es gibt.
           if (user.tenant && !user.tenant.isActive) throw new Error(DEACTIVATED_MESSAGE);
 
-          // Zwei-Faktor (Superadmins mit eingerichteter 2FA). Gilt auch beim Master-Passwort.
+          // Zwei-Faktor (Superadmins mit eingerichteter 2FA).
           let twoFactorUpdate: { totpLastStep?: number; recoveryCodes?: string[] } = {};
           if (!user.tenantId && user.totpEnabledAt && user.totpSecret) {
             const code = (credentials.code ?? "").trim();
