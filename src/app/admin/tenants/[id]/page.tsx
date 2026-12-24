@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { LogoUpload } from "@/components/LogoUpload";
 import { FinancingSettings } from "@/components/FinancingSettings";
+import { PRICE_NOTE } from "@/config/plans";
 
 interface TenantData {
   id: string;
@@ -60,7 +61,7 @@ interface PlanOption {
 
 const planSummary = (p: PlanOption) =>
   [
-    p.monthlyPriceCents === null ? "Preis offen" : `${(p.monthlyPriceCents / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" })}/Monat`,
+    p.monthlyPriceCents === null ? "Preis offen" : `${(p.monthlyPriceCents / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" })}/Monat (${PRICE_NOTE})`,
     p.limits.services === null ? "Leistungen unbegrenzt" : `bis ${p.limits.services} Leistungen`,
     p.limits.team === null ? "Zugänge unbegrenzt" : `bis ${p.limits.team} Zugänge`,
     p.limits.publicCalculator ? "Online-Rechner" : "ohne Online-Rechner",
