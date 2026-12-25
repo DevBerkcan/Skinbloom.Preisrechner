@@ -21,7 +21,7 @@ const grouped = (secret: string) => secret.replace(/(.{4})/g, "$1 ").trim();
 
 export default function TwoFactorSetup({ username, pending }: { username: string; pending: boolean }) {
   const [status, setStatus] = useState<Status | null>(null);
-  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; uri: string; qr?: string } | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -115,7 +115,16 @@ export default function TwoFactorSetup({ username, pending }: { username: string
               >
                 <ol className="list-decimal pl-5 space-y-2 text-sm">
                   <li>
-                    In der App „Konto hinzufügen“ → „Schlüssel eingeben“ wählen. Konto: <strong>{username}</strong>, Schlüssel:
+                    {setup.qr && (
+                      <>
+                        In der Authenticator-App „Konto hinzufügen“ wählen und diesen Code scannen:
+                        {/* eslint-disable-next-line @next/next/no-img-element -- data-URL, keine Bildoptimierung nötig */}
+                        <img data-testid="totp-qr" src={setup.qr} alt={`QR-Code für die Zwei-Faktor-Anmeldung von ${username}`} width={192} height={192} className="mt-2 mb-3 block rounded bg-white p-1" />
+                        Ohne Kamera: „Schlüssel eingeben“ wählen.{" "}
+                      </>
+                    )}
+                    {!setup.qr && <>In der App „Konto hinzufügen“ → „Schlüssel eingeben“ wählen. </>}
+                    Konto: <strong>{username}</strong>, Schlüssel:
                     <code data-testid="totp-secret" className="mt-1 block rounded bg-gray-100 dark:bg-gray-800 px-2 py-2 font-mono text-base tracking-wider break-all">{grouped(setup.secret)}</code>
                     Auf dem Telefon geht auch dieser <a href={setup.uri} className="underline">Link zur App</a>.
                   </li>
