@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import QRCode from "qrcode";
 import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/authz";
 import { verifyPassword } from "@/lib/password";
@@ -44,7 +45,11 @@ export async function POST(request: NextRequest) {
     if (admin.totpEnabledAt) return bad("Zwei-Faktor-Anmeldung ist bereits eingerichtet", 409);
     const secret = newTotpSecret();
     await prisma.admin.update({ where: { id: admin.id }, data: { totpSecret: encryptSecret(secret), totpLastStep: null } });
-    return NextResponse.json({ secret, uri: otpauthUri(secret, admin.username) });
+    const uri = otpauthUri(secret, admin.username);
+    // QR-Code auf dem Server erzeugen: Der Schlüssel geht an keinen fremden Dienst.
+    const svg = await QRCode.toString(uri, { type: "svg", errorCorrectionLevel: "M", margin: 2 });
+    const qr = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+    return NextResponse.json({ secret, uri, qr }, { headers: { "Cache-Control": "no-store" } });
   }
 
   if (body?.action === "confirm") {

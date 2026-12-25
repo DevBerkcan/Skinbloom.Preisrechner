@@ -350,6 +350,8 @@ describe("Zwei-Faktor-Anmeldung für Superadmins", () => {
     const start = await json(await twoFactor.POST(req("/", { method: "POST", json: { action: "start" } })));
     expect(start.body.secret).toMatch(/^[A-Z2-7]{32}$/);
     expect(start.body.uri).toContain("super-neu");
+    expect(start.body.qr).toMatch(/^data:image\/svg\+xml;base64,/);
+    expect(Buffer.from(start.body.qr.split(",")[1], "base64").toString()).toContain("<svg");
     const stored = await prisma.admin.findUniqueOrThrow({ where: { id: pending.id } });
     expect(stored.totpSecret).not.toContain(start.body.secret);
     expect((await twoFactor.POST(req("/", { method: "POST", json: { action: "confirm", code: "12345" } }))).status).toBe(400);
